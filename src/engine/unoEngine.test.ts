@@ -7,7 +7,11 @@ import {
   createDeck,
   createInitialGameState,
   drawCardsForCurrentPlayer,
+  getJumpInCards,
+  getPlayablePairs,
+  jumpInCard,
   playCard,
+  playCardPair,
   resolveSwapTarget,
   resolveWildColor,
   sanitizeStateForPeer,
@@ -27,6 +31,8 @@ const baseConfig: GameConfig = {
     stacking: true,
     drawUntilPlayable: false,
     sevenZero: false,
+    jumpIn: true,
+    playPairs: true,
   },
 }
 
@@ -171,7 +177,7 @@ describe('UNO Engine', () => {
       mode: 'pass-and-play',
       playerCount: 3,
       playerNames: ['An', 'Bình', 'Chi'],
-      rules: { stacking: true, drawUntilPlayable: false, sevenZero: true },
+      rules: { ...baseConfig.rules, sevenZero: true },
     }
     let state = createInitialGameState(passConfig)
     expect(state.status).toBe('pass-handoff')
@@ -371,5 +377,67 @@ describe('UNO Engine', () => {
     expect(state.loserIndex).toBe(2)
     expect(state.finishOrder).toEqual([0, 1, 2])
     expect(state.status).toBe('match-over')
+  })
+
+  it('allows Jump-In only with exact color and value match out of turn', () => {
+    let state = createInitialGameState({
+      ...baseConfig,
+      playerCount: 4,
+      playerNames: ['P1', 'P2', 'P3', 'P4'],
+    })
+    state.status = 'playing'
+    state.direction = 1
+    state.currentPlayerIndex = 1 // P2's turn
+    state.activeColor = 'yellow'
+    state.pendingDrawCount = 0
+    state.discardPile = [{ id: 'top-y5', color: 'yellow', value: '5' }]
+
+    // P4 holds Yellow 5 (exact match) and Red 5 (wrong color)
+    state.players[3].hand = [
+      { id: 'p4-y5', color: 'yellow', value: '5' },
+      { id: 'p4-r5', color: 'red', value: '5' },
+    ]
+
+    const jumpable = getJumpInCards(state, 3)
+    expect(jumpable.map((c) => c.id)).toEqual(['p4-y5'])
+
+    // Wrong color cannot jump in
+    const badJump = jumpInCard(state, 3, 'p4-r5')
+    expect(badJump).toBe(state)
+
+    // Exact match steals turn, plays card, and advances to P1 (index 0)
+    state = jumpInCard(state, 3, 'p4-y5')
+    expect(state.lastEvent?.kind).toBe('jump-in')
+    expect(state.lastEvent?.actorIndex).toBe(3)
+    expect(state.players[3].hand).toHaveLength(1)
+    expect(state.currentPlayerIndex).toBe(0)
+  })
+
+  it('allows playing identical pairs (same color & value) in one turn', () => {
+    let state = createInitialGameState({
+      ...baseConfig,
+      playerCount: 3,
+      playerNames: ['P1', 'P2', 'P3'],
+    })
+    state.status = 'playing'
+    state.currentPlayerIndex = 0
+    state.activeColor = 'blue'
+    state.pendingDrawCount = 0
+    state.discardPile = [{ id: 'top-b1', color: 'blue', value: '1' }]
+    state.players[0].hand = [
+      { id: 'b-d2-a', color: 'blue', value: 'draw2' },
+      { id: 'b-d2-b', color: 'blue', value: 'draw2' },
+      { id: 'g-9', color: 'green', value: '9' },
+    ]
+
+    const pairs = getPlayablePairs(state, 0)
+    expect(pairs).toHaveLength(1)
+    expect(pairs[0].cardIds).toEqual(['b-d2-a', 'b-d2-b'])
+
+    state = playCardPair(state, pairs[0].cardIds)
+    expect(state.players[0].hand).toHaveLength(1)
+    expect(state.pendingDrawCount).toBe(4) // +2 pair stacks +4!
+    expect(state.lastEvent?.kind).toBe('pair')
+    expect(state.currentPlayerIndex).toBe(1)
   })
 })

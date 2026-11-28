@@ -21,9 +21,12 @@ import {
   createInitialGameState,
   drawCardsForCurrentPlayer,
   fastForwardRemainingAI,
+  getJumpInCards,
   getPlayableCards,
+  jumpInCard,
   keepDrawnCard,
   playCard,
+  playCardPair,
   resolveSwapTarget,
   resolveWildColor,
   sanitizeStateForPeer,
@@ -62,6 +65,8 @@ const DEFAULT_CONFIG: GameConfig = {
     stacking: true,
     drawUntilPlayable: false,
     sevenZero: false,
+    jumpIn: true,
+    playPairs: true,
   },
 }
 
@@ -87,7 +92,10 @@ function playSoundForState(next: GameState) {
     kind === 'reverse' ||
     kind === 'draw2' ||
     kind === 'wild4' ||
-    kind === 'wild'
+    kind === 'wild' ||
+    kind === 'jump-in' ||
+    kind === 'pair' ||
+    kind === 'rank-out'
   ) {
     sound.actionCard()
   } else if (kind === 'draw') {
@@ -223,6 +231,12 @@ export function App() {
       switch (action.kind) {
         case 'PLAY_CARD':
           if (isActor) next = playCard(prev, action.cardId)
+          break
+        case 'PLAY_PAIR':
+          if (isActor) next = playCardPair(prev, action.cardIds)
+          break
+        case 'JUMP_IN':
+          next = jumpInCard(prev, playerIndex, action.cardId)
           break
         case 'DRAW_CARD':
           if (isActor) next = drawCardsForCurrentPlayer(prev)
@@ -610,6 +624,49 @@ export function App() {
     }
   }
 
+  // AI Jump-In (when Jump-In rule is enabled, an AI holding an exact match can steal turn!)
+  useEffect(() => {
+    if (!gameState || gameState.status !== 'playing') return
+    if (!gameState.config.rules.jumpIn) return
+    if (roomSnapshot && !isOnlineHost) return
+
+    const jumpProb =
+      gameState.config.difficulty === 'hard'
+        ? 0.6
+        : gameState.config.difficulty === 'medium'
+          ? 0.35
+          : 0.15
+
+    const candidate = gameState.players
+      .map((p, idx) => ({
+        idx,
+        p,
+        matches: p.isAI ? getJumpInCards(gameState, idx) : [],
+      }))
+      .find((entry) => entry.matches.length > 0)
+
+    if (!candidate) return
+    if (Math.random() > jumpProb) return
+
+    const timer = window.setTimeout(() => {
+      const prev = stateRef.current
+      if (!prev || prev.status !== 'playing') return
+      const freshMatches = getJumpInCards(prev, candidate.idx)
+      if (freshMatches.length === 0) return
+      const jumped = jumpInCard(prev, candidate.idx, freshMatches[0].id)
+      if (jumped !== prev) {
+        playSoundForState(jumped)
+        if (roomRef.current && isOnlineHost) {
+          broadcastGameState(jumped)
+        } else {
+          setGameState(jumped)
+        }
+      }
+    }, 700)
+
+    return () => window.clearTimeout(timer)
+  }, [gameState, roomSnapshot, isOnlineHost, broadcastGameState])
+
   // AI Turn Loop (runs locally or on Online Host)
   useEffect(() => {
     if (!gameState || gameState.status !== 'playing') return
@@ -667,7 +724,9 @@ export function App() {
 
       const move = chooseAIMove(nextState)
       const finalState = move
-        ? playCard(nextState, move.card.id, move.chosenColor)
+        ? move.pairIds
+          ? playCardPair(nextState, move.pairIds, move.chosenColor)
+          : playCard(nextState, move.card.id, move.chosenColor)
         : drawCardsForCurrentPlayer(nextState)
 
       playSoundForState(finalState)
@@ -816,6 +875,8 @@ export function App() {
         canFastForward={canFastForward}
         activeEmotes={activeEmotes}
         onPlayCard={(cardId) => dispatchAction({ kind: 'PLAY_CARD', cardId })}
+        onPlayPair={(cardIds) => dispatchAction({ kind: 'PLAY_PAIR', cardIds })}
+        onJumpIn={(cardId) => dispatchAction({ kind: 'JUMP_IN', cardId })}
         onDrawCard={() => dispatchAction({ kind: 'DRAW_CARD' })}
         onKeepDrawnCard={() => dispatchAction({ kind: 'KEEP_DRAWN' })}
         onShoutUno={() => dispatchAction({ kind: 'SHOUT_UNO' })}

@@ -20,6 +20,8 @@
   - **1 người về nhất**: Kết thúc ngay khi người đầu tiên hết bài.
 - **Đầy đủ luật UNO & Luật mở rộng (House Rules)**
   - **Cộng dồn `+2 / +4`**: Chồng `+2` lên `+2`, hoặc `+4` lên `+2 / +4` để dồn hình phạt sang người kế tiếp.
+  - **Cướp lượt (Jump-In)**: Khi có lá **trùng y hệt màu và số/ký hiệu** với lá vừa đánh trên bàn, có thể chạm lá viền tím để cướp lượt ngay lập tức.
+  - **Đánh đôi cùng màu cùng số**: Khi có 2 lá giống hệt nhau (cùng màu & số/ký hiệu), có thể bấm `×2` hoặc nút **Đánh đôi** để đánh cả cặp trong 1 lượt.
   - **Rút đến khi có bài đánh**: Rút liên tục tới khi rút được lá hợp lệ.
   - **Luật `7-0` Đổi bài**: Đánh lá `7` chọn đổi toàn bộ bài với 1 người; đánh lá `0` xoay bài toàn bàn theo chiều đánh.
   - **Hô UNO! & Bắt bài!**: Cảnh báo nổi bật khi sắp hết bài (2 lá) hoặc còn 1 lá; bắt lỗi đối thủ quên hô UNO để phạt `+2` lá.

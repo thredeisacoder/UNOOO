@@ -22,6 +22,8 @@ export interface RoomSnapshot {
 
 export type PlayerAction =
   | { kind: 'PLAY_CARD'; cardId: string }
+  | { kind: 'PLAY_PAIR'; cardIds: [string, string] }
+  | { kind: 'JUMP_IN'; cardId: string }
   | { kind: 'DRAW_CARD' }
   | { kind: 'KEEP_DRAWN' }
   | { kind: 'PICK_WILD_COLOR'; color: CardColor }

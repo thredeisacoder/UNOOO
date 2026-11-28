@@ -53,6 +53,10 @@ export const TEXT = {
     ruleDrawUntilDesc: 'Không có bài hợp lệ sẽ rút liên tục tới khi rút được lá đánh được',
     ruleSevenZero: 'Luật 7-0 Đổi bài',
     ruleSevenZeroDesc: 'Đánh lá 7 đổi bài với 1 người; đánh lá 0 xoay bài toàn bàn',
+    ruleJumpIn: 'Cướp lượt (Jump-In)',
+    ruleJumpInDesc: 'Có lá trùng y hệt màu và số/ký hiệu với bài vừa đánh thì được cướp lượt ngay',
+    rulePlayPairs: 'Đánh đôi cùng màu cùng số',
+    rulePlayPairsDesc: 'Cho phép đánh 2 lá giống hệt nhau (cùng màu & số) trong 1 lượt',
     playerNamesLabel: 'Tên người chơi',
     yourNameLabel: 'Tên & Avatar của bạn',
     startGame: 'Bắt đầu ván đấu',
@@ -129,12 +133,17 @@ export const TEXT = {
     actionSkip: 'CẤM LƯỢT!',
     actionReverse: 'ĐẢO CHIỀU!',
     actionUno: 'UNO!!',
-    actionCatch: 'BẮT BÀI +2!',
-    actionSwap: 'ĐỔI BÀI!',
-    actionRotate: 'XOAY BÀI TOÀN BÀN!',
-    actionDraw: 'BỐC BÀI!',
-    actionStackPenalty: 'NHẬN PHẠT',
-    actionRankOut: 'VỀ HẠNG',
+    actionCatch: 'CAUGHT +2!',
+    actionSwap: 'HAND SWAP!',
+    actionRotate: 'ALL HANDS ROTATE!',
+    actionDraw: 'DREW CARDS!',
+    actionStackPenalty: 'PENALTY',
+    actionRankOut: 'FINISHED',
+    actionJumpIn: 'JUMP-IN!',
+    actionPair: 'DOUBLE PLAY ×2!',
+    playPairBtn: 'Play Pair',
+    jumpInHint: '⚡ Exact match! Tap glowing purple card to JUMP-IN now',
+    pairBadge: '×2',
     stackActiveBanner: 'ĐANG CỘNG DỒN',
     yourTurnToast: 'ĐẾN LƯỢT BẠN!',
     yourTurnStackToast: 'ĐẾN LƯỢT BẠN! Đánh +2/+4 để cộng dồn hoặc bốc',
@@ -174,6 +183,10 @@ export const TEXT = {
     ruleDrawUntilDesc: 'Keep drawing cards until you find a playable card',
     ruleSevenZero: '7-0 Hand Swap',
     ruleSevenZeroDesc: 'Playing 7 swaps hands with a player; playing 0 rotates all hands',
+    ruleJumpIn: 'Jump-In (Steal Turn)',
+    ruleJumpInDesc: 'Play an exact match (same color & value) out of turn to steal the turn immediately',
+    rulePlayPairs: 'Play Identical Pairs',
+    rulePlayPairsDesc: 'Drop 2 identical cards (same color & value) together in one turn',
     playerNamesLabel: 'Player Names',
     yourNameLabel: 'Your Name & Avatar',
     startGame: 'Start Match',
@@ -256,6 +269,11 @@ export const TEXT = {
     actionDraw: 'DREW CARDS!',
     actionStackPenalty: 'PENALTY',
     actionRankOut: 'FINISHED',
+    actionJumpIn: 'JUMP-IN!',
+    actionPair: 'DOUBLE PLAY ×2!',
+    playPairBtn: 'Play Pair',
+    jumpInHint: '⚡ Exact match! Tap glowing purple card to JUMP-IN now',
+    pairBadge: '×2',
     stackActiveBanner: 'STACKING ACTIVE',
     yourTurnToast: 'YOUR TURN!',
     yourTurnStackToast: 'YOUR TURN! Stack +2/+4 or draw',
@@ -296,6 +314,10 @@ export function formatEventMessage(event: GameEvent, lang: Lang): string {
         return `${event.playerName} đánh lá 0 — xoay bài cả bàn!`
       case 'stack-penalty':
         return `${event.playerName} chịu phạt rút ${event.count} lá!`
+      case 'jump-in':
+        return `⚡ ${event.playerName} CƯỚP LƯỢT bằng ${colorName} ${event.value?.toUpperCase() ?? ''}!`
+      case 'pair':
+        return `${event.playerName} đánh đôi ${colorName} ${event.value?.toUpperCase() ?? ''} (×2)!`
       case 'rank-out':
         return `${event.playerName} hết bài — Về hạng #${event.rank ?? 1}!`
       case 'win':
@@ -338,6 +360,10 @@ export function formatEventMessage(event: GameEvent, lang: Lang): string {
       return `${event.playerName} played 0 — all hands rotated!`
     case 'stack-penalty':
       return `${event.playerName} drew ${event.count} penalty cards!`
+    case 'jump-in':
+      return `⚡ ${event.playerName} JUMPED IN with ${colorName} ${event.value?.toUpperCase() ?? ''}!`
+    case 'pair':
+      return `${event.playerName} played a pair of ${colorName} ${event.value?.toUpperCase() ?? ''} (×2)!`
     case 'rank-out':
       return `${event.playerName} finished Rank #${event.rank ?? 1}!`
     case 'win':

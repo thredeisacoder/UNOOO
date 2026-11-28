@@ -179,6 +179,80 @@ export function canPlayCard(
   return false
 }
 
+export function canJumpInCard(
+  card: UnoCard,
+  topDiscard: UnoCard,
+  pendingDrawCount: number,
+  jumpInEnabled: boolean
+): boolean {
+  if (!jumpInEnabled) return false
+  if (topDiscard.color === 'wild' || card.color === 'wild') return false
+  if (card.color !== topDiscard.color || card.value !== topDiscard.value) return false
+  if (pendingDrawCount > 0 && topDiscard.value !== 'draw2') return false
+  return true
+}
+
+export function getJumpInCards(state: GameState, playerIndex: number): UnoCard[] {
+  if (state.status !== 'playing') return []
+  if (!state.config.rules.jumpIn) return []
+  if (playerIndex === state.currentPlayerIndex) return []
+  const player = state.players[playerIndex]
+  if (!player || player.finishedRank !== null) return []
+  const topDiscard = getTopDiscard(state)
+  return player.hand.filter((card) =>
+    canJumpInCard(card, topDiscard, state.pendingDrawCount, state.config.rules.jumpIn)
+  )
+}
+
+export interface CardPairOption {
+  key: string
+  cardIds: [string, string]
+  color: CardColor | 'wild'
+  value: CardValue
+}
+
+export function getPlayablePairs(
+  state: GameState,
+  playerIndex = state.currentPlayerIndex
+): CardPairOption[] {
+  if (!state.config.rules.playPairs) return []
+  const player = state.players[playerIndex]
+  if (!player || player.finishedRank !== null) return []
+  const topDiscard = getTopDiscard(state)
+  const groups = new Map<string, UnoCard[]>()
+
+  for (const card of player.hand) {
+    const key = `${card.color}:${card.value}`
+    const list = groups.get(key)
+    if (list) list.push(card)
+    else groups.set(key, [card])
+  }
+
+  const pairs: CardPairOption[] = []
+  for (const [key, list] of groups.entries()) {
+    if (list.length >= 2) {
+      const sample = list[0]
+      if (
+        canPlayCard(
+          sample,
+          topDiscard,
+          state.activeColor,
+          state.pendingDrawCount,
+          state.config.rules.stacking
+        )
+      ) {
+        pairs.push({
+          key,
+          cardIds: [list[0].id, list[1].id],
+          color: sample.color,
+          value: sample.value,
+        })
+      }
+    }
+  }
+  return pairs
+}
+
 export function getPlayableCards(state: GameState, playerIndex = state.currentPlayerIndex): UnoCard[] {
   const player = state.players[playerIndex]
   if (!player || player.finishedRank !== null) return []
@@ -397,11 +471,80 @@ export function playCard(
       ...state,
       status: 'choosing-color',
       pendingWildCard: card,
+      pendingPairCardIds: null,
       drawnPlayableCardId: null,
     }
   }
 
-  return commitCardPlay(state, card, chosenColor, swapTargetIndex, rng)
+  return commitCardsPlay(state, [card], chosenColor, swapTargetIndex, rng, false)
+}
+
+export function playCardPair(
+  state: GameState,
+  cardIds: [string, string],
+  chosenColor?: CardColor,
+  rng: () => number = Math.random
+): GameState {
+  if (state.status !== 'playing' || !state.config.rules.playPairs) return state
+  if (cardIds[0] === cardIds[1]) return state
+
+  const player = state.players[state.currentPlayerIndex]
+  if (!player || player.finishedRank !== null) return state
+
+  const c1 = player.hand.find((c) => c.id === cardIds[0])
+  const c2 = player.hand.find((c) => c.id === cardIds[1])
+  if (!c1 || !c2 || c1.color !== c2.color || c1.value !== c2.value) return state
+
+  const topDiscard = getTopDiscard(state)
+  if (
+    !canPlayCard(
+      c1,
+      topDiscard,
+      state.activeColor,
+      state.pendingDrawCount,
+      state.config.rules.stacking
+    )
+  ) {
+    return state
+  }
+
+  if (c1.color === 'wild' && !chosenColor) {
+    return {
+      ...state,
+      status: 'choosing-color',
+      pendingWildCard: c1,
+      pendingPairCardIds: cardIds,
+      drawnPlayableCardId: null,
+    }
+  }
+
+  return commitCardsPlay(state, [c1, c2], chosenColor, undefined, rng, false)
+}
+
+export function jumpInCard(
+  state: GameState,
+  jumperIndex: number,
+  cardId: string,
+  rng: () => number = Math.random
+): GameState {
+  if (state.status !== 'playing' || !state.config.rules.jumpIn) return state
+  if (jumperIndex === state.currentPlayerIndex) return state
+
+  const jumper = state.players[jumperIndex]
+  if (!jumper || jumper.finishedRank !== null) return state
+
+  const card = jumper.hand.find((c) => c.id === cardId)
+  if (!card) return state
+
+  const topDiscard = getTopDiscard(state)
+  if (!canJumpInCard(card, topDiscard, state.pendingDrawCount, true)) return state
+
+  const jumpedState: GameState = {
+    ...state,
+    currentPlayerIndex: jumperIndex,
+    drawnPlayableCardId: null,
+  }
+  return commitCardsPlay(jumpedState, [card], undefined, undefined, rng, true)
 }
 
 export function resolveWildColor(
@@ -410,26 +553,38 @@ export function resolveWildColor(
   rng: () => number = Math.random
 ): GameState {
   if (state.status !== 'choosing-color' || !state.pendingWildCard) return state
-  return commitCardPlay(state, state.pendingWildCard, chosenColor, undefined, rng)
+  const player = state.players[state.currentPlayerIndex]
+  if (state.pendingPairCardIds) {
+    const c1 = player.hand.find((c) => c.id === state.pendingPairCardIds![0])
+    const c2 = player.hand.find((c) => c.id === state.pendingPairCardIds![1])
+    if (c1 && c2) {
+      return commitCardsPlay(state, [c1, c2], chosenColor, undefined, rng, false)
+    }
+  }
+  return commitCardsPlay(state, [state.pendingWildCard], chosenColor, undefined, rng, false)
 }
 
-function commitCardPlay(
+function commitCardsPlay(
   state: GameState,
-  card: UnoCard,
+  cardsToPlay: UnoCard[],
   chosenColor?: CardColor,
   swapTargetIndex?: number,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  isJumpIn = false
 ): GameState {
   const playerIdx = state.currentPlayerIndex
   const playerCount = state.players.length
   const players = state.players.map((p) => ({ ...p, hand: [...p.hand] }))
   const currentPlayer = players[playerIdx]
+  const card = cardsToPlay[0]
+  const playCount = cardsToPlay.length
 
-  const cardIndex = currentPlayer.hand.findIndex((c) => c.id === card.id)
-  if (cardIndex === -1) return state
-
-  currentPlayer.hand.splice(cardIndex, 1)
-  const discardPile = [...state.discardPile, card]
+  for (const c of cardsToPlay) {
+    const idx = currentPlayer.hand.findIndex((h) => h.id === c.id)
+    if (idx === -1) return state
+    currentPlayer.hand.splice(idx, 1)
+  }
+  const discardPile = [...state.discardPile, ...cardsToPlay]
   let drawPile = [...state.drawPile]
   const finishOrder = [...state.finishOrder]
 
@@ -444,11 +599,16 @@ function commitCardPlay(
   const activeColor: CardColor = card.color === 'wild' ? chosenColor ?? state.activeColor : card.color
   let pendingDrawCount = state.pendingDrawCount
   let steps = 1
-  let evt = makeEvent('play', currentPlayer.name, {
-    actorIndex: playerIdx,
-    color: activeColor,
-    value: card.value,
-  })
+  let evt = makeEvent(
+    isJumpIn ? 'jump-in' : playCount === 2 ? 'pair' : 'play',
+    currentPlayer.name,
+    {
+      actorIndex: playerIdx,
+      color: activeColor,
+      value: card.value,
+      count: playCount,
+    }
+  )
 
   const playerEmptiedHand = currentPlayer.hand.length === 0
   if (playerEmptiedHand) {
@@ -460,10 +620,10 @@ function commitCardPlay(
   const remainingActiveCount = getActivePlayerCount(players)
   const isFirstWinnerMode = state.config.finishMode === 'first-winner'
 
-  // Round ends immediately if first-winner mode OR only 1 active player remains (Last Place found!)
   if (playerEmptiedHand && (isFirstWinnerMode || remainingActiveCount <= 1)) {
     if (card.value === 'draw2' || card.value === 'wild4') {
-      const penaltyTotal = pendingDrawCount + (card.value === 'wild4' ? 4 : 2)
+      const penaltyTotal =
+        pendingDrawCount + (card.value === 'wild4' ? 4 : 2) * playCount
       const victimIdx = getNextPlayerIndex(playerIdx, direction, playerCount, 1, players)
       const res = drawFromPile(drawPile, discardPile, penaltyTotal, rng)
       drawPile = res.drawPile
@@ -481,7 +641,6 @@ function commitCardPlay(
     }
 
     const firstWinnerIdx = finishOrder[0] ?? playerIdx
-    // Award ranking points in multi-round mode
     let roundPoints = 0
     if (isFirstWinnerMode) {
       roundPoints = players.reduce(
@@ -516,6 +675,7 @@ function commitCardPlay(
       drawPile,
       activeColor,
       pendingWildCard: null,
+      pendingPairCardIds: null,
       drawnPlayableCardId: null,
       pendingDrawCount: 0,
       finishOrder,
@@ -526,93 +686,111 @@ function commitCardPlay(
     }
   }
 
-  // Note: active players excluding anyone who just finished this play
   const activeBeforeMove = remainingActiveCount + (playerEmptiedHand ? 1 : 0)
 
   if (card.value === 'reverse') {
-    if (remainingActiveCount === 2 && !playerEmptiedHand) {
+    if (playCount === 2) {
+      // Two Reverses flip direction twice (= unchanged)
+      if (remainingActiveCount === 2 && !playerEmptiedHand) {
+        steps = 1
+      }
+    } else if (remainingActiveCount === 2 && !playerEmptiedHand) {
       steps = 2
     } else if (activeBeforeMove === 2 && playerEmptiedHand) {
       steps = 1
     } else {
       direction = (direction === 1 ? -1 : 1) as 1 | -1
     }
-    evt = makeEvent('reverse', currentPlayer.name, {
-      actorIndex: playerIdx,
-      color: activeColor,
-      value: 'reverse',
-    })
+    if (!isJumpIn && playCount === 1) {
+      evt = makeEvent('reverse', currentPlayer.name, {
+        actorIndex: playerIdx,
+        color: activeColor,
+        value: 'reverse',
+      })
+    }
   } else if (card.value === 'skip') {
-    steps = playerEmptiedHand ? 1 : 2
+    const skipPower = playCount
+    steps = playerEmptiedHand ? skipPower : 1 + skipPower
+    if (remainingActiveCount >= 2 && skipPower >= remainingActiveCount) {
+      steps = (skipPower % remainingActiveCount) + (playerEmptiedHand ? 0 : 1)
+    }
     const skippedIdx = getNextPlayerIndex(playerIdx, direction, playerCount, 1, players)
-    evt = makeEvent('skip', currentPlayer.name, {
-      actorIndex: playerIdx,
-      targetName: players[skippedIdx].name,
-      targetIndex: skippedIdx,
-      color: activeColor,
-      value: 'skip',
-    })
-    if (playerEmptiedHand) {
-      // Skipped next active player, so advance 2 active steps from finished player
-      steps = 2
+    if (!isJumpIn && playCount === 1) {
+      evt = makeEvent('skip', currentPlayer.name, {
+        actorIndex: playerIdx,
+        targetName: players[skippedIdx].name,
+        targetIndex: skippedIdx,
+        color: activeColor,
+        value: 'skip',
+      })
     }
   } else if (card.value === 'draw2') {
+    const addAmount = 2 * playCount
     if (state.config.rules.stacking) {
-      pendingDrawCount += 2
+      pendingDrawCount += addAmount
       const nextIdxPreview = getNextPlayerIndex(playerIdx, direction, playerCount, 1, players)
-      evt = makeEvent('draw2', currentPlayer.name, {
-        actorIndex: playerIdx,
-        targetName: players[nextIdxPreview].name,
-        color: activeColor,
-        value: 'draw2',
-        count: pendingDrawCount,
-      })
+      if (!isJumpIn && playCount === 1) {
+        evt = makeEvent('draw2', currentPlayer.name, {
+          actorIndex: playerIdx,
+          targetName: players[nextIdxPreview].name,
+          color: activeColor,
+          value: 'draw2',
+          count: pendingDrawCount,
+        })
+      }
     } else {
       const victimIdx = getNextPlayerIndex(playerIdx, direction, playerCount, 1, players)
-      const res = drawFromPile(drawPile, discardPile, 2, rng)
+      const res = drawFromPile(drawPile, discardPile, addAmount, rng)
       drawPile = res.drawPile
       players[victimIdx].hand.push(...res.drawn)
       players[victimIdx].saidUno = false
       players[victimIdx].unoVulnerable = false
       steps = 2
-      evt = makeEvent('draw2', currentPlayer.name, {
-        actorIndex: playerIdx,
-        targetName: players[victimIdx].name,
-        targetIndex: victimIdx,
-        color: activeColor,
-        value: 'draw2',
-        count: res.drawn.length,
-      })
+      if (!isJumpIn && playCount === 1) {
+        evt = makeEvent('draw2', currentPlayer.name, {
+          actorIndex: playerIdx,
+          targetName: players[victimIdx].name,
+          targetIndex: victimIdx,
+          color: activeColor,
+          value: 'draw2',
+          count: res.drawn.length,
+        })
+      }
     }
   } else if (card.value === 'wild4') {
+    const addAmount = 4 * playCount
     if (state.config.rules.stacking) {
-      pendingDrawCount += 4
+      pendingDrawCount += addAmount
       const nextIdxPreview = getNextPlayerIndex(playerIdx, direction, playerCount, 1, players)
-      evt = makeEvent('wild4', currentPlayer.name, {
-        actorIndex: playerIdx,
-        targetName: players[nextIdxPreview].name,
-        color: activeColor,
-        value: 'wild4',
-        count: pendingDrawCount,
-      })
+      if (!isJumpIn && playCount === 1) {
+        evt = makeEvent('wild4', currentPlayer.name, {
+          actorIndex: playerIdx,
+          targetName: players[nextIdxPreview].name,
+          color: activeColor,
+          value: 'wild4',
+          count: pendingDrawCount,
+        })
+      }
     } else {
       const victimIdx = getNextPlayerIndex(playerIdx, direction, playerCount, 1, players)
-      const res = drawFromPile(drawPile, discardPile, 4, rng)
+      const res = drawFromPile(drawPile, discardPile, addAmount, rng)
       drawPile = res.drawPile
       players[victimIdx].hand.push(...res.drawn)
       players[victimIdx].saidUno = false
       players[victimIdx].unoVulnerable = false
       steps = 2
-      evt = makeEvent('wild4', currentPlayer.name, {
-        actorIndex: playerIdx,
-        targetName: players[victimIdx].name,
-        targetIndex: victimIdx,
-        color: activeColor,
-        value: 'wild4',
-        count: res.drawn.length,
-      })
+      if (!isJumpIn && playCount === 1) {
+        evt = makeEvent('wild4', currentPlayer.name, {
+          actorIndex: playerIdx,
+          targetName: players[victimIdx].name,
+          targetIndex: victimIdx,
+          color: activeColor,
+          value: 'wild4',
+          count: res.drawn.length,
+        })
+      }
     }
-  } else if (card.value === 'wild') {
+  } else if (card.value === 'wild' && !isJumpIn && playCount === 1) {
     evt = makeEvent('wild', currentPlayer.name, {
       actorIndex: playerIdx,
       color: activeColor,
@@ -620,7 +798,6 @@ function commitCardPlay(
     })
   }
 
-  // If this player just emptied their hand and match continues for Last Place, announce rank-out!
   if (playerEmptiedHand) {
     evt = makeEvent('rank-out', currentPlayer.name, {
       actorIndex: playerIdx,
@@ -690,6 +867,7 @@ function commitCardPlay(
         activeColor,
         pendingDrawCount,
         pendingWildCard: null,
+        pendingPairCardIds: null,
         drawnPlayableCardId: null,
         finishOrder,
         status: 'choosing-swap',
@@ -729,6 +907,7 @@ function commitCardPlay(
     activeColor,
     pendingDrawCount,
     pendingWildCard: null,
+    pendingPairCardIds: null,
     drawnPlayableCardId: null,
     finishOrder,
     status: 'playing',
@@ -873,7 +1052,7 @@ export function drawCardsForCurrentPlayer(
         foundPlayable.color === 'wild'
           ? chooseBestColorForAI(currentPlayer.hand, state.config.difficulty, rng)
           : undefined
-      return commitCardPlay(intermediate, foundPlayable, chosenColor, undefined, rng)
+      return commitCardsPlay(intermediate, [foundPlayable], chosenColor, undefined, rng, false)
     }
 
     const nextIdx = getNextPlayerIndex(playerIdx, state.direction, players.length, 1, players)
@@ -937,7 +1116,7 @@ export function drawCardsForCurrentPlayer(
       drawnCard.color === 'wild'
         ? chooseBestColorForAI(currentPlayer.hand, state.config.difficulty, rng)
         : undefined
-    return commitCardPlay(intermediate, drawnCard, chosenColor, undefined, rng)
+    return commitCardsPlay(intermediate, [drawnCard], chosenColor, undefined, rng, false)
   }
 
   const nextIdx = getNextPlayerIndex(playerIdx, state.direction, players.length, 1, players)
@@ -1134,7 +1313,7 @@ export function chooseBestColorForAI(
 export function chooseAIMove(
   state: GameState,
   rng: () => number = Math.random
-): { card: UnoCard; chosenColor?: CardColor } | null {
+): { card: UnoCard; pairIds?: [string, string]; chosenColor?: CardColor } | null {
   const playable = getPlayableCards(state)
   if (playable.length === 0) return null
 
@@ -1146,6 +1325,22 @@ export function chooseAIMove(
     return {
       card,
       chosenColor: card.color === 'wild' ? chooseBestColorForAI(player.hand, difficulty, rng) : undefined,
+    }
+  }
+
+  // Prefer playing a pair when available (sheds 2 cards at once!)
+  const pairs = getPlayablePairs(state, state.currentPlayerIndex)
+  if (pairs.length > 0 && (difficulty === 'hard' || rng() < 0.7)) {
+    const chosenPair = pairs[0]
+    const sample = player.hand.find((c) => c.id === chosenPair.cardIds[0])!
+    const remainingHand = player.hand.filter(
+      (c) => c.id !== chosenPair.cardIds[0] && c.id !== chosenPair.cardIds[1]
+    )
+    return {
+      card: sample,
+      pairIds: chosenPair.cardIds,
+      chosenColor:
+        sample.color === 'wild' ? chooseBestColorForAI(remainingHand, difficulty, rng) : undefined,
     }
   }
 

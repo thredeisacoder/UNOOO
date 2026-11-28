@@ -20,6 +20,8 @@ export interface HouseRules {
   stacking: boolean
   drawUntilPlayable: boolean
   sevenZero: boolean
+  jumpIn: boolean
+  playPairs: boolean
 }
 
 export interface Player {
@@ -59,6 +61,8 @@ export type EventKind =
   | 'swap'
   | 'rotate'
   | 'stack-penalty'
+  | 'jump-in'
+  | 'pair'
   | 'rank-out'
   | 'win'
   | 'info'
@@ -108,6 +112,7 @@ export interface GameState {
   activeColor: CardColor
   pendingDrawCount: number
   pendingWildCard: UnoCard | null
+  pendingPairCardIds?: [string, string] | null
   drawnPlayableCardId: string | null
   finishOrder: number[]
   winnerIndex: number | null

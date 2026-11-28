@@ -540,6 +540,16 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       title: t.ruleSevenZero,
                       desc: t.ruleSevenZeroDesc,
                     },
+                    {
+                      key: 'jumpIn' as const,
+                      title: t.ruleJumpIn,
+                      desc: t.ruleJumpInDesc,
+                    },
+                    {
+                      key: 'playPairs' as const,
+                      title: t.rulePlayPairs,
+                      desc: t.rulePlayPairsDesc,
+                    },
                   ].map((rule) => {
                     const enabled = config.rules[rule.key]
                     return (

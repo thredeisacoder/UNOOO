@@ -22,7 +22,13 @@ import {
   VolumeX,
   Wifi,
 } from 'lucide-react'
-import { getNextPlayerIndex, getPlayableCards, getTopDiscard } from '../engine/unoEngine'
+import {
+  getJumpInCards,
+  getNextPlayerIndex,
+  getPlayableCards,
+  getPlayablePairs,
+  getTopDiscard,
+} from '../engine/unoEngine'
 import type { CardColor, GameEvent, GameSpeed, GameState, Player, UnoCard } from '../engine/types'
 import { COLOR_NAMES, TEXT, formatEventMessage, type Lang } from '../i18n/translations'
 import { sound } from '../utils/sound'
@@ -44,6 +50,8 @@ interface GameBoardProps {
   canFastForward?: boolean
   activeEmotes: SeatEmote[]
   onPlayCard: (cardId: string) => void
+  onPlayPair: (cardIds: [string, string]) => void
+  onJumpIn: (cardId: string) => void
   onDrawCard: () => void
   onKeepDrawnCard: () => void
   onShoutUno: () => void
@@ -143,6 +151,12 @@ function getSeatFeedbackText(
     }
     if (event.kind === 'uno') {
       return { text: 'UNO!!', tone: 'uno' }
+    }
+    if (event.kind === 'jump-in') {
+      return { text: `⚡ ${TEXT[lang].actionJumpIn}`, tone: 'uno' }
+    }
+    if (event.kind === 'pair') {
+      return { text: '×2!', tone: 'neutral' }
     }
     if (event.kind === 'rank-out') {
       return { text: `🏆 #${event.rank ?? 1}`, tone: 'uno' }
@@ -254,6 +268,22 @@ function getMajorNotification(
         detail: formatEventMessage(event, lang),
         gradient: 'from-indigo-500/95 via-purple-600/95 to-violet-800/95 text-white',
         border: 'border-indigo-200/80',
+      }
+    case 'jump-in':
+      return {
+        icon: '⚡',
+        title: t.actionJumpIn,
+        detail: formatEventMessage(event, lang),
+        gradient: 'from-fuchsia-600/95 via-purple-600/95 to-indigo-700/95 text-white',
+        border: 'border-fuchsia-200/90',
+      }
+    case 'pair':
+      return {
+        icon: '✌️',
+        title: t.actionPair,
+        detail: formatEventMessage(event, lang),
+        gradient: 'from-amber-400/95 via-orange-500/95 to-rose-600/95 text-white',
+        border: 'border-amber-200/90',
       }
     default:
       return null
@@ -623,6 +653,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   canFastForward = false,
   activeEmotes,
   onPlayCard,
+  onPlayPair,
+  onJumpIn,
   onDrawCard,
   onKeepDrawnCard,
   onShoutUno,
@@ -695,6 +727,25 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     if (!isBottomTurn) return new Set<string>()
     return new Set(getPlayableCards(state, bottomPlayerIndex).map((c) => c.id))
   }, [state, isBottomTurn, bottomPlayerIndex])
+
+  const jumpInIds = useMemo(() => {
+    if (isBottomTurn || state.status !== 'playing') return new Set<string>()
+    return new Set(getJumpInCards(state, bottomPlayerIndex).map((c) => c.id))
+  }, [state, isBottomTurn, bottomPlayerIndex])
+
+  const playablePairs = useMemo(() => {
+    if (!isBottomTurn || state.status !== 'playing') return []
+    return getPlayablePairs(state, bottomPlayerIndex)
+  }, [state, isBottomTurn, bottomPlayerIndex])
+
+  const pairLookup = useMemo(() => {
+    const map = new Map<string, [string, string]>()
+    for (const pair of playablePairs) {
+      map.set(pair.cardIds[0], pair.cardIds)
+      map.set(pair.cardIds[1], pair.cardIds)
+    }
+    return map
+  }, [playablePairs])
 
   const topDiscard = getTopDiscard(state)
   const recentDiscards = state.discardPile.slice(-3)
@@ -1325,7 +1376,31 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               </div>
             </div>
 
-            {isBottomTurn && (
+            {/* Quick Pair Play Pills + Turn/Jump-In Hints */}
+            {playablePairs.length > 0 && isBottomTurn && (
+              <div className="flex items-center justify-center gap-2 flex-wrap mt-1">
+                {playablePairs.map((pair) => (
+                  <button
+                    key={pair.key}
+                    type="button"
+                    onClick={() => onPlayPair(pair.cardIds)}
+                    className="btn-game px-3 py-1 rounded-full bg-gradient-to-r from-amber-300 via-orange-400 to-rose-500 border border-white text-slate-950 font-display font-bold text-xs flex items-center gap-1.5 cursor-pointer hover:brightness-110 transition"
+                  >
+                    <span>✌️ {t.playPairBtn}:</span>
+                    <span>
+                      {pair.color !== 'wild' ? COLOR_NAMES[lang][pair.color] : 'Wild'}{' '}
+                      {pair.value.toUpperCase()} ×2
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {jumpInIds.size > 0 ? (
+              <div className="text-center text-xs font-display font-bold text-fuchsia-300 mt-1 animate-pulse">
+                {t.jumpInHint}
+              </div>
+            ) : isBottomTurn ? (
               <div className="text-center text-[11px] text-amber-200/95 font-medium mt-0.5">
                 {state.pendingDrawCount > 0
                   ? t.hintStacking
@@ -1333,7 +1408,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     ? `${playableIds.size} ${t.playableCount} • ${t.hintPlayable}`
                     : t.hintMustDraw}
               </div>
-            )}
+            ) : null}
 
             {/* Zero-Clipping Hand Tray with Scroll Arrows for Large Hands */}
             <div className="relative flex items-center">
@@ -1355,17 +1430,28 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 <div className="w-fit mx-auto flex items-end">
                   {bottomPlayer.hand.map((card, idx) => {
                     const isPlayable = playableIds.has(card.id)
+                    const isJumpIn = jumpInIds.has(card.id)
                     const isDrawnChoice = state.drawnPlayableCardId === card.id
+                    const pairIds = pairLookup.get(card.id)
                     return (
                       <UnoCardView
                         key={card.id}
                         card={card}
                         size="md"
                         playable={isPlayable}
+                        jumpIn={isJumpIn}
                         dimmed={isBottomTurn && !isPlayable}
                         highlighted={isDrawnChoice}
+                        pairBadge={pairIds ? t.pairBadge : undefined}
+                        onPlayPair={pairIds ? () => onPlayPair(pairIds) : undefined}
                         style={idx > 0 ? { marginLeft: `${overlapPx}px` } : undefined}
-                        onClick={isPlayable ? () => onPlayCard(card.id) : undefined}
+                        onClick={
+                          isJumpIn
+                            ? () => onJumpIn(card.id)
+                            : isPlayable
+                              ? () => onPlayCard(card.id)
+                              : undefined
+                        }
                       />
                     )
                   })}

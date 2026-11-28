@@ -8,8 +8,11 @@ interface UnoCardViewProps {
   faceDown?: boolean
   size?: CardSize
   playable?: boolean
+  jumpIn?: boolean
   dimmed?: boolean
   highlighted?: boolean
+  pairBadge?: string
+  onPlayPair?: () => void
   onClick?: () => void
   className?: string
   style?: React.CSSProperties
@@ -162,8 +165,11 @@ export const UnoCardView: React.FC<UnoCardViewProps> = ({
   faceDown = false,
   size = 'md',
   playable = false,
+  jumpIn = false,
   dimmed = false,
   highlighted = false,
+  pairBadge,
+  onPlayPair,
   onClick,
   className = '',
   style,
@@ -200,46 +206,62 @@ export const UnoCardView: React.FC<UnoCardViewProps> = ({
   const cornerSize = size === 'sm' ? 'text-[10px]' : 'text-xs sm:text-sm'
 
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={!onClick}
-      style={style}
-      aria-label={ariaLabel ?? `${card.color} ${card.value}`}
-      className={`group relative shrink-0 select-none overflow-hidden border-white shadow-xl flex items-center justify-center transition-all duration-150 ${sizeCls} ${palette.bg} ${palette.ring} ${
-        playable
-          ? 'cursor-pointer ring-2 ring-amber-300/95 hover:z-30 hover:-translate-y-3 sm:hover:-translate-y-4 active:scale-95 shadow-amber-400/30'
-          : onClick
-            ? 'cursor-pointer hover:z-20'
-            : 'cursor-default hover:z-20'
-      } ${dimmed ? 'opacity-55 saturate-75' : ''} ${
-        highlighted ? 'ring-4 ring-emerald-300 -translate-y-3 z-20 animate-pulse-ring' : ''
-      } ${className}`}
-    >
-      {/* Subtle glossy sheen */}
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/25 via-transparent to-black/25" />
-
-      {/* Inner tilted UNO oval */}
-      <div className="pointer-events-none absolute w-[84%] h-[68%] rounded-[50%] border-2 border-white/70 bg-black/15 -rotate-18" />
-
-      {/* Top-left index */}
-      <span
-        className={`pointer-events-none absolute top-1 left-1.5 font-display font-bold text-white leading-none drop-shadow ${cornerSize}`}
+    <div style={style} className="relative shrink-0 group/card hover:z-30">
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={!onClick}
+        aria-label={ariaLabel ?? `${card.color} ${card.value}`}
+        className={`group relative select-none overflow-hidden border-white shadow-xl flex items-center justify-center transition-all duration-150 ${sizeCls} ${palette.bg} ${palette.ring} ${
+          jumpIn
+            ? 'cursor-pointer ring-3 ring-fuchsia-400 -translate-y-2.5 hover:-translate-y-4 active:scale-95 shadow-fuchsia-500/45'
+            : playable
+              ? 'cursor-pointer ring-2 ring-amber-300/95 hover:-translate-y-3 sm:hover:-translate-y-4 active:scale-95 shadow-amber-400/30'
+              : onClick
+                ? 'cursor-pointer'
+                : 'cursor-default'
+        } ${dimmed && !jumpIn ? 'opacity-55 saturate-75' : ''} ${
+          highlighted ? 'ring-4 ring-emerald-300 -translate-y-3 z-20 animate-pulse-ring' : ''
+        } ${className}`}
       >
-        {corner}
-      </span>
+        {/* Subtle glossy sheen */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/25 via-transparent to-black/25" />
 
-      {/* Center symbol */}
-      <div className="pointer-events-none relative z-10 flex items-center justify-center">
-        <CenterSymbol card={card} size={size} />
-      </div>
+        {/* Inner tilted UNO oval */}
+        <div className="pointer-events-none absolute w-[84%] h-[68%] rounded-[50%] border-2 border-white/70 bg-black/15 -rotate-18" />
 
-      {/* Bottom-right index */}
-      <span
-        className={`pointer-events-none absolute bottom-1 right-1.5 font-display font-bold text-white leading-none rotate-180 drop-shadow ${cornerSize}`}
-      >
-        {corner}
-      </span>
-    </button>
+        {/* Top-left index */}
+        <span
+          className={`pointer-events-none absolute top-1 left-1.5 font-display font-bold text-white leading-none drop-shadow ${cornerSize}`}
+        >
+          {corner}
+        </span>
+
+        {/* Center symbol */}
+        <div className="pointer-events-none relative z-10 flex items-center justify-center">
+          <CenterSymbol card={card} size={size} />
+        </div>
+
+        {/* Bottom-right index */}
+        <span
+          className={`pointer-events-none absolute bottom-1 right-1.5 font-display font-bold text-white leading-none rotate-180 drop-shadow ${cornerSize}`}
+        >
+          {corner}
+        </span>
+      </button>
+
+      {onPlayPair && pairBadge && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onPlayPair()
+          }}
+          className="absolute -top-2.5 right-0.5 z-20 px-1.5 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-orange-500 border border-white text-slate-950 font-display font-bold text-[10px] leading-none shadow-lg hover:scale-110 active:scale-95 cursor-pointer transition"
+        >
+          {pairBadge}
+        </button>
+      )}
+    </div>
   )
 }

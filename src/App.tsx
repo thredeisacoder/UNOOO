@@ -132,6 +132,7 @@ export function App() {
   const guestConnRef = useRef<DataConnection | null>(null)
   const roomRef = useRef<RoomSnapshot | null>(null)
   const stateRef = useRef<GameState | null>(null)
+  const chatRef = useRef<ChatMessage[]>([])
   const clientTokenRef = useRef<string>(getOrCreateClientToken())
   const intentionalLeaveRef = useRef<boolean>(false)
 
@@ -142,6 +143,10 @@ export function App() {
   useEffect(() => {
     stateRef.current = gameState
   }, [gameState])
+
+  useEffect(() => {
+    chatRef.current = chatMessages
+  }, [chatMessages])
 
   // Check ?room=XXXXXX in URL on first load
   useEffect(() => {
@@ -193,28 +198,16 @@ export function App() {
   }, [])
 
   const appendAndBroadcastChat = useCallback((message: ChatMessage) => {
-    setChatMessages((prev) => [...prev.slice(-49), message])
-    const state = stateRef.current
-    const snap = roomRef.current
-    if (state) {
-      state.players.forEach((p, idx) => {
-        if (p.peerId && idx !== 0 && !p.isAI) {
-          sendSafe(hostConnectionsRef.current.get(p.peerId), {
-            type: 'CHAT_EVENT',
-            message,
-          })
-        }
+    setChatMessages((prev) => {
+      if (prev.some((m) => m.id === message.id)) return prev
+      return [...prev.slice(-49), message]
+    })
+    hostConnectionsRef.current.forEach((conn) => {
+      sendSafe(conn, {
+        type: 'CHAT_EVENT',
+        message,
       })
-    } else if (snap) {
-      snap.members.forEach((m) => {
-        if (m.peerId && !m.isHost && !m.isAI) {
-          sendSafe(hostConnectionsRef.current.get(m.peerId), {
-            type: 'CHAT_EVENT',
-            message,
-          })
-        }
-      })
-    }
+    })
   }, [])
 
   useEffect(() => {
@@ -357,6 +350,9 @@ export function App() {
                 state: sanitizeStateForPeer(nextState, reclaimIdx),
                 yourIndex: reclaimIdx,
               })
+              if (chatRef.current.length > 0) {
+                sendSafe(conn, { type: 'CHAT_HISTORY', messages: chatRef.current.slice(-30) })
+              }
               return
             }
           }
@@ -409,6 +405,9 @@ export function App() {
           members: [...snap.members, newMember],
         }
         broadcastRoomSnapshot(updated)
+        if (chatRef.current.length > 0) {
+          sendSafe(conn, { type: 'CHAT_HISTORY', messages: chatRef.current.slice(-30) })
+        }
         return
       }
 
@@ -450,11 +449,10 @@ export function App() {
         const seatIdx = activeState ? activeState.players.findIndex((p) => p.peerId === peerId) : -1
         const member = snap?.members.find((m) => m.peerId === peerId)
         const sender = seatIdx !== -1 && activeState ? activeState.players[seatIdx] : member
-        if (!sender) return
         appendAndBroadcastChat({
-          id: `chat-${Date.now()}-${Math.random()}`,
-          senderName: sender.name,
-          senderAvatar: sender.avatar,
+          id: msg.id || `chat-${Date.now()}-${Math.random()}`,
+          senderName: sender?.name || (lang === 'vi' ? 'Người chơi' : 'Player'),
+          senderAvatar: sender?.avatar || '🎮',
           seatIndex: seatIdx !== -1 ? seatIdx : undefined,
           text: cleanText,
           timestamp: Date.now(),
@@ -468,6 +466,11 @@ export function App() {
     },
     [lang, applyHostAction, broadcastRoomSnapshot, broadcastGameState, triggerEmote, appendAndBroadcastChat]
   )
+
+  const handleHostMessageRef = useRef(handleHostIncomingMessage)
+  useEffect(() => {
+    handleHostMessageRef.current = handleHostIncomingMessage
+  }, [handleHostIncomingMessage])
 
   const handleCreateOnlineRoom = () => {
     cleanupNetwork()
@@ -505,7 +508,7 @@ export function App() {
       peer.on('connection', (conn) => {
         hostConnectionsRef.current.set(conn.peer, conn)
         conn.on('data', (raw) => {
-          handleHostIncomingMessage(conn, raw as ClientToHostMessage)
+          handleHostMessageRef.current(conn, raw as ClientToHostMessage)
         })
         conn.on('close', () => {
           hostConnectionsRef.current.delete(conn.peer)
@@ -633,7 +636,18 @@ export function App() {
           return
         }
         if (msg.type === 'CHAT_EVENT') {
-          setChatMessages((prev) => [...prev.slice(-49), msg.message])
+          setChatMessages((prev) => {
+            if (prev.some((m) => m.id === msg.message.id)) return prev
+            return [...prev.slice(-49), msg.message]
+          })
+          return
+        }
+        if (msg.type === 'CHAT_HISTORY') {
+          setChatMessages((prev) => {
+            const seen = new Set(prev.map((m) => m.id))
+            const merged = [...prev, ...msg.messages.filter((m) => !seen.has(m.id))]
+            return merged.slice(-50)
+          })
         }
       })
 
@@ -784,8 +798,23 @@ export function App() {
   const handleSendChat = (text: string) => {
     const cleanText = text.trim().slice(0, 140)
     if (!cleanText) return
+    const msgId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+
     if (roomSnapshot && !isOnlineHost) {
-      sendSafe(guestConnRef.current ?? undefined, { type: 'CHAT', text: cleanText })
+      const state = stateRef.current
+      const myPlayer = state?.players[guestViewerIndex]
+      const myMember = roomSnapshot.members.find((m) => m.id === myMemberId)
+      const optimisticMsg: ChatMessage = {
+        id: msgId,
+        senderName:
+          myPlayer?.name || myMember?.name || config.playerNames[0]?.trim() || 'Guest',
+        senderAvatar: myPlayer?.avatar || myMember?.avatar || myAvatar,
+        seatIndex: state ? guestViewerIndex : undefined,
+        text: cleanText,
+        timestamp: Date.now(),
+      }
+      setChatMessages((prev) => [...prev.slice(-49), optimisticMsg])
+      sendSafe(guestConnRef.current ?? undefined, { type: 'CHAT', id: msgId, text: cleanText })
       return
     }
     const state = stateRef.current
@@ -801,7 +830,7 @@ export function App() {
         ? state.players[seatIdx]
         : roomSnapshot?.members.find((m) => m.id === myMemberId)
     const msg: ChatMessage = {
-      id: `chat-${Date.now()}-${Math.random()}`,
+      id: msgId,
       senderName: sender?.name || (config.playerNames[0]?.trim() || 'You'),
       senderAvatar: sender?.avatar || myAvatar,
       seatIndex: seatIdx,

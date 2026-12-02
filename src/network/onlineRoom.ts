@@ -46,7 +46,7 @@ export type ClientToHostMessage =
   | { type: 'JOIN'; name: string; avatar: string; clientToken: string }
   | { type: 'ACTION'; action: PlayerAction }
   | { type: 'EMOTE'; emoji: string }
-  | { type: 'CHAT'; text: string }
+  | { type: 'CHAT'; id: string; text: string }
   | { type: 'LEAVE' }
 
 export type HostToClientMessage =
@@ -54,16 +54,19 @@ export type HostToClientMessage =
   | { type: 'STATE_SYNC'; state: GameState; yourIndex: number }
   | { type: 'EMOTE_EVENT'; seatIndex: number; emoji: string; id: string }
   | { type: 'CHAT_EVENT'; message: ChatMessage }
+  | { type: 'CHAT_HISTORY'; messages: ChatMessage[] }
   | { type: 'ERROR'; message: string }
 
 export function getOrCreateClientToken(): string {
   const key = 'uno_arena_client_token'
   if (typeof window === 'undefined') return `srv-${Date.now()}`
   try {
-    const existing = window.localStorage.getItem(key)
+    // Use sessionStorage so separate browser tabs on the same PC get unique tokens,
+    // while page refreshes in the same tab preserve their seat token!
+    const existing = window.sessionStorage.getItem(key)
     if (existing) return existing
     const created = `u-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-    window.localStorage.setItem(key, created)
+    window.sessionStorage.setItem(key, created)
     return created
   } catch {
     return `u-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`

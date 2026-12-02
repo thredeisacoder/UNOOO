@@ -688,6 +688,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   const [showEmotes, setShowEmotes] = useState(false)
   const [turnBannerKey, setTurnBannerKey] = useState<string | null>(null)
   const [hitBanner, setHitBanner] = useState<{ id: string; count: number } | null>(null)
+  const [chatPreview, setChatPreview] = useState<ChatMessage | null>(null)
   const prevIsBottomTurnRef = useRef<boolean>(false)
   const prevChatCountRef = useRef<number>(chatMessages.length)
   const handScrollRef = useRef<HTMLDivElement | null>(null)
@@ -740,15 +741,25 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     prevIsBottomTurnRef.current = isBottomTurn
   }, [isBottomTurn])
 
-  // Track unread chat messages when chat drawer is closed
+  // Track unread chat messages and show a brief preview when chat drawer is closed
   useEffect(() => {
     if (showChat) {
       setUnreadChat(0)
+      setChatPreview(null)
     } else if (chatMessages.length > prevChatCountRef.current) {
       setUnreadChat((n) => n + (chatMessages.length - prevChatCountRef.current))
+      const latest = chatMessages[chatMessages.length - 1]
+      if (latest) {
+        setChatPreview(latest)
+        const timer = window.setTimeout(() => {
+          setChatPreview((curr) => (curr?.id === latest.id ? null : curr))
+        }, 3500)
+        prevChatCountRef.current = chatMessages.length
+        return () => window.clearTimeout(timer)
+      }
     }
     prevChatCountRef.current = chatMessages.length
-  }, [chatMessages.length, showChat])
+  }, [chatMessages, showChat])
 
   // Notify clearly when the bottom player gets hit with penalty draw cards
   useEffect(() => {
@@ -1040,6 +1051,21 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           onSend={onSendChat}
           onClose={() => setShowChat(false)}
         />
+      )}
+
+      {/* Brief floating preview bubble when new chat arrives while popup is closed */}
+      {!showChat && chatPreview && (
+        <button
+          type="button"
+          onClick={() => setShowChat(true)}
+          className="fixed top-14 right-3 z-40 max-w-[85vw] sm:max-w-xs px-3.5 py-2 rounded-2xl bg-slate-900/95 border border-sky-400/50 shadow-2xl backdrop-blur-xl flex items-center gap-2 text-left cursor-pointer animate-pop-in"
+        >
+          <span className="text-base leading-none shrink-0">{chatPreview.senderAvatar}</span>
+          <div className="min-w-0 text-xs">
+            <span className="font-bold text-amber-300 mr-1">{chatPreview.senderName}:</span>
+            <span className="text-slate-100 truncate block max-w-[200px]">{chatPreview.text}</span>
+          </div>
+        </button>
       )}
 
       {/* Mobile High-Player Strip when 7-12 players on narrow screens */}

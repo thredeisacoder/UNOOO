@@ -96,8 +96,9 @@ export const ChatBox: React.FC<{
           maxLength={140}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onPointerDown={(e) => e.stopPropagation()}
           placeholder={t.chatPlaceholder}
-          className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-950/85 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-400"
+          className="select-text flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-950/85 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-400"
         />
         <button
           type="submit"
@@ -195,7 +196,7 @@ export const DraggableChatPopup: React.FC<{
     <div
       ref={boxRef}
       style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
-      className="fixed z-50 w-80 max-w-[92vw] rounded-2xl bg-slate-900/95 border border-sky-400/45 p-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.65)] backdrop-blur-xl animate-pop-in"
+      className="select-text fixed z-50 w-80 max-w-[92vw] rounded-2xl bg-slate-900/95 border border-sky-400/45 p-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.65)] backdrop-blur-xl animate-pop-in"
     >
       <ChatBox
         messages={messages}

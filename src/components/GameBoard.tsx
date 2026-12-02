@@ -953,13 +953,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               setShowLog(false)
             }}
             aria-label={t.chatTitle}
-            className={`btn-game relative p-2 rounded-xl border cursor-pointer transition ${
+            className={`btn-game relative px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition ${
               showChat
                 ? 'bg-gradient-to-b from-sky-400 to-blue-600 border-sky-200 text-slate-950'
-                : 'bg-gradient-to-b from-slate-700/90 to-slate-900/95 hover:brightness-110 border-white/15 text-slate-200'
+                : 'bg-gradient-to-b from-sky-500/25 to-blue-900/45 hover:brightness-115 border-sky-400/40 text-sky-100'
             }`}
           >
-            <MessageCircle className="w-3.5 h-3.5" />
+            <MessageCircle className="w-3.5 h-3.5 text-sky-300" />
+            <span>Chat</span>
             {unreadChat > 0 && !showChat && (
               <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 border border-white text-[9px] font-bold text-white flex items-center justify-center animate-bounce">
                 {unreadChat > 9 ? '9+' : unreadChat}
@@ -1395,6 +1396,28 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   className="btn-game p-2 rounded-xl bg-gradient-to-b from-slate-700 to-slate-800 hover:brightness-110 border border-white/15 cursor-pointer"
                 >
                   <Smile className="w-4 h-4 text-amber-300" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowChat((v) => !v)
+                    setShowLog(false)
+                  }}
+                  aria-label={t.chatTitle}
+                  className={`btn-game relative px-2.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                    showChat
+                      ? 'bg-gradient-to-b from-sky-400 to-blue-600 border-sky-200 text-slate-950'
+                      : 'bg-gradient-to-b from-sky-500/25 to-blue-900/50 hover:brightness-115 border-sky-400/40 text-sky-100'
+                  }`}
+                >
+                  <MessageCircle className="w-4 h-4 text-sky-300" />
+                  <span className="hidden sm:inline">Chat</span>
+                  {unreadChat > 0 && !showChat && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 border border-white text-[9px] font-bold text-white flex items-center justify-center animate-bounce">
+                      {unreadChat > 9 ? '9+' : unreadChat}
+                    </span>
+                  )}
                 </button>
 
                 <div className="flex items-center gap-2 min-w-0">

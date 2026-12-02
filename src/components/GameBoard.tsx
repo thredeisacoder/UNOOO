@@ -34,7 +34,7 @@ import type { CardColor, GameEvent, GameSpeed, GameState, Player, UnoCard } from
 import type { ChatMessage } from '../network/onlineRoom'
 import { COLOR_NAMES, TEXT, formatEventMessage, type Lang } from '../i18n/translations'
 import { sound } from '../utils/sound'
-import { ChatBox } from './ChatBox'
+import { DraggableChatPopup } from './ChatBox'
 import { UnoCardView } from './UnoCardView'
 
 export interface SeatEmote {
@@ -1032,16 +1032,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         </div>
       )}
 
-      {/* Expandable Live Chat Drawer */}
+      {/* Expandable Draggable Live Chat Popup */}
       {showChat && (
-        <div className="absolute top-14 right-3 z-40 w-80 max-w-[92vw] rounded-2xl bg-slate-900/95 border border-sky-400/35 p-3.5 shadow-2xl backdrop-blur-xl animate-pop-in">
-          <ChatBox
-            messages={chatMessages}
-            lang={lang}
-            onSend={onSendChat}
-            onClose={() => setShowChat(false)}
-          />
-        </div>
+        <DraggableChatPopup
+          messages={chatMessages}
+          lang={lang}
+          onSend={onSendChat}
+          onClose={() => setShowChat(false)}
+        />
       )}
 
       {/* Mobile High-Player Strip when 7-12 players on narrow screens */}

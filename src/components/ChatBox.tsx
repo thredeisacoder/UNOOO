@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { MessageCircle, Send, X } from 'lucide-react'
+import { GripHorizontal, MessageCircle, Send, X } from 'lucide-react'
 import type { ChatMessage } from '../network/onlineRoom'
 import { TEXT, type Lang } from '../i18n/translations'
 
@@ -9,7 +9,17 @@ export const ChatBox: React.FC<{
   onSend: (text: string) => void
   onClose?: () => void
   compact?: boolean
-}> = ({ messages, lang, onSend, onClose, compact = false }) => {
+  dragHeaderProps?: React.HTMLAttributes<HTMLDivElement>
+  showGrip?: boolean
+}> = ({
+  messages,
+  lang,
+  onSend,
+  onClose,
+  compact = false,
+  dragHeaderProps,
+  showGrip = false,
+}) => {
   const t = TEXT[lang]
   const [draft, setDraft] = useState('')
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -30,14 +40,23 @@ export const ChatBox: React.FC<{
 
   return (
     <div className="flex flex-col">
-      <div className="flex items-center justify-between mb-2">
+      <div
+        {...dragHeaderProps}
+        className={`flex items-center justify-between mb-2 ${
+          showGrip
+            ? 'cursor-grab active:cursor-grabbing touch-none select-none pb-1.5 border-b border-white/10'
+            : ''
+        }`}
+      >
         <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-300">
+          {showGrip && <GripHorizontal className="w-4 h-4 text-slate-400" />}
           <MessageCircle className="w-3.5 h-3.5" />
           <span>{t.chatTitle}</span>
         </div>
         {onClose && (
           <button
             type="button"
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={onClose}
             aria-label="Close chat"
             className="p-1 rounded-lg bg-white/10 hover:bg-white/15 cursor-pointer"
@@ -50,7 +69,7 @@ export const ChatBox: React.FC<{
       <div
         ref={listRef}
         className={`overflow-y-auto pr-1 space-y-1.5 text-xs ${
-          compact ? 'max-h-28' : 'max-h-56'
+          compact ? 'max-h-28' : 'max-h-52'
         }`}
       >
         {messages.length === 0 ? (
@@ -89,6 +108,103 @@ export const ChatBox: React.FC<{
           <span className="hidden sm:inline">{t.chatSend}</span>
         </button>
       </form>
+    </div>
+  )
+}
+
+export const DraggableChatPopup: React.FC<{
+  messages: ChatMessage[]
+  lang: Lang
+  onSend: (text: string) => void
+  onClose: () => void
+}> = ({ messages, lang, onSend, onClose }) => {
+  const boxRef = useRef<HTMLDivElement | null>(null)
+  const dragStateRef = useRef<{
+    dragging: boolean
+    startX: number
+    startY: number
+    originX: number
+    originY: number
+  }>({
+    dragging: false,
+    startX: 0,
+    startY: 0,
+    originX: 0,
+    originY: 0,
+  })
+
+  const [pos, setPos] = useState<{ x: number; y: number }>(() => {
+    if (typeof window === 'undefined') return { x: 16, y: 60 }
+    const width = Math.min(320, window.innerWidth * 0.92)
+    return {
+      x: Math.max(12, window.innerWidth - width - 16),
+      y: 60,
+    }
+  })
+
+  const clampPos = (x: number, y: number) => {
+    if (typeof window === 'undefined') return { x, y }
+    const rect = boxRef.current?.getBoundingClientRect()
+    const w = rect?.width ?? Math.min(320, window.innerWidth * 0.92)
+    const h = rect?.height ?? 320
+    return {
+      x: Math.min(Math.max(8, x), Math.max(8, window.innerWidth - w - 8)),
+      y: Math.min(Math.max(8, y), Math.max(8, window.innerHeight - h - 8)),
+    }
+  }
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      if (!dragStateRef.current.dragging) return
+      const dx = e.clientX - dragStateRef.current.startX
+      const dy = e.clientY - dragStateRef.current.startY
+      setPos(clampPos(dragStateRef.current.originX + dx, dragStateRef.current.originY + dy))
+    }
+
+    const onPointerUp = () => {
+      dragStateRef.current.dragging = false
+    }
+
+    const onResize = () => {
+      setPos((curr) => clampPos(curr.x, curr.y))
+    }
+
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointercancel', onPointerUp)
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerUp)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [])
+
+  const onHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragStateRef.current = {
+      dragging: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: pos.x,
+      originY: pos.y,
+    }
+  }
+
+  return (
+    <div
+      ref={boxRef}
+      style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
+      className="fixed z-50 w-80 max-w-[92vw] rounded-2xl bg-slate-900/95 border border-sky-400/45 p-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.65)] backdrop-blur-xl animate-pop-in"
+    >
+      <ChatBox
+        messages={messages}
+        lang={lang}
+        onSend={onSend}
+        onClose={onClose}
+        showGrip
+        dragHeaderProps={{ onPointerDown: onHeaderPointerDown }}
+      />
     </div>
   )
 }

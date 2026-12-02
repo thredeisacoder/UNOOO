@@ -6,6 +6,7 @@ export const PEER_PREFIX = 'uno-arena-v1-'
 export interface RoomMember {
   id: string
   peerId?: string
+  clientToken?: string
   name: string
   avatar: string
   isHost: boolean
@@ -18,6 +19,15 @@ export interface RoomSnapshot {
   members: RoomMember[]
   config: GameConfig
   inGame: boolean
+}
+
+export interface ChatMessage {
+  id: string
+  senderName: string
+  senderAvatar: string
+  seatIndex?: number
+  text: string
+  timestamp: number
 }
 
 export type PlayerAction =
@@ -33,16 +43,32 @@ export type PlayerAction =
   | { kind: 'SORT_HAND' }
 
 export type ClientToHostMessage =
-  | { type: 'JOIN'; name: string; avatar: string }
+  | { type: 'JOIN'; name: string; avatar: string; clientToken: string }
   | { type: 'ACTION'; action: PlayerAction }
   | { type: 'EMOTE'; emoji: string }
+  | { type: 'CHAT'; text: string }
   | { type: 'LEAVE' }
 
 export type HostToClientMessage =
   | { type: 'ROOM_SYNC'; snapshot: RoomSnapshot; yourMemberId: string }
   | { type: 'STATE_SYNC'; state: GameState; yourIndex: number }
   | { type: 'EMOTE_EVENT'; seatIndex: number; emoji: string; id: string }
+  | { type: 'CHAT_EVENT'; message: ChatMessage }
   | { type: 'ERROR'; message: string }
+
+export function getOrCreateClientToken(): string {
+  const key = 'uno_arena_client_token'
+  if (typeof window === 'undefined') return `srv-${Date.now()}`
+  try {
+    const existing = window.localStorage.getItem(key)
+    if (existing) return existing
+    const created = `u-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    window.localStorage.setItem(key, created)
+    return created
+  } catch {
+    return `u-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  }
+}
 
 export function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'

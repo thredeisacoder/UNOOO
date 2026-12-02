@@ -1,14 +1,17 @@
 import React, { useState } from 'react'
 import { Bot, Check, Copy, Link2, LogOut, Play, Trash2, Users, Wifi } from 'lucide-react'
 import { MAX_PLAYERS } from '../engine/unoEngine'
-import type { RoomSnapshot } from '../network/onlineRoom'
+import type { ChatMessage, RoomSnapshot } from '../network/onlineRoom'
 import { TEXT, type Lang } from '../i18n/translations'
+import { ChatBox } from './ChatBox'
 
 interface OnlineWaitingRoomProps {
   snapshot: RoomSnapshot
   myMemberId: string
   isHost: boolean
   lang: Lang
+  chatMessages: ChatMessage[]
+  onSendChat: (text: string) => void
   onAddBot: () => void
   onRemoveMember: (memberId: string) => void
   onStartMatch: () => void
@@ -20,6 +23,8 @@ export const OnlineWaitingRoom: React.FC<OnlineWaitingRoomProps> = ({
   myMemberId,
   isHost,
   lang,
+  chatMessages,
+  onSendChat,
   onAddBot,
   onRemoveMember,
   onStartMatch,
@@ -187,6 +192,11 @@ export const OnlineWaitingRoom: React.FC<OnlineWaitingRoomProps> = ({
         {snapshot.members.length >= 6 && (
           <p className="text-xs text-emerald-300/90 text-center">{t.deckDoubleNote}</p>
         )}
+
+        {/* Waiting Room Chat */}
+        <div className="rounded-2xl bg-white/5 border border-white/10 p-3.5">
+          <ChatBox messages={chatMessages} lang={lang} onSend={onSendChat} compact />
+        </div>
 
         {/* Footer CTA */}
         {isHost ? (

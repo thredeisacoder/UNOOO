@@ -40,8 +40,10 @@ import {
   createGuestPeer,
   createHostPeer,
   generateRoomCode,
+  getOrCreateClientToken,
   normalizeRoomCode,
   sendSafe,
+  type ChatMessage,
   type ClientToHostMessage,
   type HostToClientMessage,
   type PlayerAction,
@@ -117,6 +119,7 @@ export function App() {
 
   const [gameState, setGameState] = useState<GameState | null>(null)
   const [activeEmotes, setActiveEmotes] = useState<SeatEmote[]>([])
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
 
   // Online Room state
   const [roomSnapshot, setRoomSnapshot] = useState<RoomSnapshot | null>(null)
@@ -129,6 +132,8 @@ export function App() {
   const guestConnRef = useRef<DataConnection | null>(null)
   const roomRef = useRef<RoomSnapshot | null>(null)
   const stateRef = useRef<GameState | null>(null)
+  const clientTokenRef = useRef<string>(getOrCreateClientToken())
+  const intentionalLeaveRef = useRef<boolean>(false)
 
   useEffect(() => {
     roomRef.current = roomSnapshot
@@ -185,6 +190,31 @@ export function App() {
     setRoomSnapshot(null)
     setIsOnlineHost(false)
     setOnlineBusy(false)
+  }, [])
+
+  const appendAndBroadcastChat = useCallback((message: ChatMessage) => {
+    setChatMessages((prev) => [...prev.slice(-49), message])
+    const state = stateRef.current
+    const snap = roomRef.current
+    if (state) {
+      state.players.forEach((p, idx) => {
+        if (p.peerId && idx !== 0 && !p.isAI) {
+          sendSafe(hostConnectionsRef.current.get(p.peerId), {
+            type: 'CHAT_EVENT',
+            message,
+          })
+        }
+      })
+    } else if (snap) {
+      snap.members.forEach((m) => {
+        if (m.peerId && !m.isHost && !m.isAI) {
+          sendSafe(hostConnectionsRef.current.get(m.peerId), {
+            type: 'CHAT_EVENT',
+            message,
+          })
+        }
+      })
+    }
   }, [])
 
   useEffect(() => {
@@ -283,27 +313,92 @@ export function App() {
       if (msg.type === 'JOIN') {
         const snap = roomRef.current
         if (!snap) return
+        const cleanName = msg.name.trim() || `Player ${snap.members.length + 1}`
+
+        // Allow disconnected players to reclaim their exact seat mid-game!
         if (snap.inGame) {
+          const activeState = stateRef.current
+          if (activeState) {
+            const reclaimIdx = activeState.players.findIndex(
+              (p, idx) =>
+                idx !== 0 &&
+                ((p.clientToken && p.clientToken === msg.clientToken) ||
+                  (p.connected === false && p.name === cleanName))
+            )
+
+            if (reclaimIdx !== -1) {
+              const reclaimedPlayers = activeState.players.map((p, idx) =>
+                idx === reclaimIdx
+                  ? {
+                      ...p,
+                      isAI: false,
+                      connected: true,
+                      peerId,
+                      clientToken: msg.clientToken,
+                      avatar: msg.avatar || p.avatar,
+                    }
+                  : p
+              )
+              const updatedSnap: RoomSnapshot = {
+                ...snap,
+                members: snap.members.map((m) =>
+                  m.id === reclaimedPlayers[reclaimIdx].id
+                    ? { ...m, peerId, clientToken: msg.clientToken, connected: true, isAI: false }
+                    : m
+                ),
+              }
+              roomRef.current = updatedSnap
+              setRoomSnapshot(updatedSnap)
+
+              const nextState = { ...activeState, players: reclaimedPlayers }
+              broadcastGameState(nextState)
+              sendSafe(conn, {
+                type: 'STATE_SYNC',
+                state: sanitizeStateForPeer(nextState, reclaimIdx),
+                yourIndex: reclaimIdx,
+              })
+              return
+            }
+          }
+
           sendSafe(conn, { type: 'ERROR', message: t.errAlreadyStarted })
           conn.close()
           return
         }
+
+        const existingByTokenOrPeer = snap.members.find(
+          (m) => m.peerId === peerId || (m.clientToken && m.clientToken === msg.clientToken)
+        )
+        if (existingByTokenOrPeer) {
+          const updated: RoomSnapshot = {
+            ...snap,
+            members: snap.members.map((m) =>
+              m.id === existingByTokenOrPeer.id
+                ? {
+                    ...m,
+                    peerId,
+                    name: cleanName,
+                    avatar: msg.avatar || m.avatar,
+                    connected: true,
+                  }
+                : m
+            ),
+          }
+          broadcastRoomSnapshot(updated)
+          return
+        }
+
         if (snap.members.length >= MAX_PLAYERS) {
           sendSafe(conn, { type: 'ERROR', message: t.errRoomFull })
           conn.close()
           return
         }
 
-        const existing = snap.members.find((m) => m.peerId === peerId)
-        if (existing) {
-          sendSafe(conn, { type: 'ROOM_SYNC', snapshot: snap, yourMemberId: existing.id })
-          return
-        }
-
         const newMember: RoomMember = {
-          id: `peer-${peerId}`,
+          id: `peer-${msg.clientToken || peerId}`,
           peerId,
-          name: msg.name.trim() || `Player ${snap.members.length + 1}`,
+          clientToken: msg.clientToken,
+          name: cleanName,
           avatar: msg.avatar || '🎮',
           isHost: false,
           isAI: false,
@@ -347,11 +442,31 @@ export function App() {
         return
       }
 
+      if (msg.type === 'CHAT') {
+        const cleanText = msg.text.trim().slice(0, 140)
+        if (!cleanText) return
+        const activeState = stateRef.current
+        const snap = roomRef.current
+        const seatIdx = activeState ? activeState.players.findIndex((p) => p.peerId === peerId) : -1
+        const member = snap?.members.find((m) => m.peerId === peerId)
+        const sender = seatIdx !== -1 && activeState ? activeState.players[seatIdx] : member
+        if (!sender) return
+        appendAndBroadcastChat({
+          id: `chat-${Date.now()}-${Math.random()}`,
+          senderName: sender.name,
+          senderAvatar: sender.avatar,
+          seatIndex: seatIdx !== -1 ? seatIdx : undefined,
+          text: cleanText,
+          timestamp: Date.now(),
+        })
+        return
+      }
+
       if (msg.type === 'LEAVE') {
         conn.close()
       }
     },
-    [lang, applyHostAction, broadcastRoomSnapshot, triggerEmote]
+    [lang, applyHostAction, broadcastRoomSnapshot, broadcastGameState, triggerEmote, appendAndBroadcastChat]
   )
 
   const handleCreateOnlineRoom = () => {
@@ -401,18 +516,28 @@ export function App() {
               members: snap.members.filter((m) => m.peerId !== conn.peer),
             })
           }
-          // If in game, convert disconnected guest into AI so game never stalls
+          // If in game, temporarily switch disconnected guest to AI while preserving their name & token for rejoin
           const activeState = stateRef.current
           if (activeState) {
             const idx = activeState.players.findIndex((p) => p.peerId === conn.peer)
             if (idx !== -1 && !activeState.players[idx].isAI) {
               const updatedPlayers = activeState.players.map((p, i) =>
-                i === idx ? { ...p, isAI: true, connected: false, name: `${p.name} (AI)` } : p
+                i === idx ? { ...p, isAI: true, connected: false } : p
               )
               broadcastGameState({ ...activeState, players: updatedPlayers })
             }
           }
         })
+      })
+
+      peer.on('disconnected', () => {
+        if (!peer.destroyed) {
+          try {
+            peer.reconnect()
+          } catch {
+            // ignore
+          }
+        }
       })
 
       peer.on('error', (err) => {
@@ -436,6 +561,7 @@ export function App() {
       setOnlineError(TEXT[lang].errInvalidCode)
       return
     }
+    intentionalLeaveRef.current = false
     cleanupNetwork()
     setOnlineBusy(true)
     setOnlineError(null)
@@ -443,13 +569,28 @@ export function App() {
     const peer = createGuestPeer()
     peerRef.current = peer
 
+    peer.on('disconnected', () => {
+      if (!peer.destroyed) {
+        try {
+          peer.reconnect()
+        } catch {
+          // ignore
+        }
+      }
+    })
+
     peer.on('open', () => {
       const conn = peer.connect(`${PEER_PREFIX}${code}`, { reliable: true })
       guestConnRef.current = conn
 
       conn.on('open', () => {
         const name = config.playerNames[0]?.trim() || (lang === 'vi' ? 'Khách' : 'Guest')
-        sendSafe(conn, { type: 'JOIN', name, avatar: myAvatar })
+        sendSafe(conn, {
+          type: 'JOIN',
+          name,
+          avatar: myAvatar,
+          clientToken: clientTokenRef.current,
+        })
       })
 
       conn.on('data', (raw) => {
@@ -469,6 +610,15 @@ export function App() {
         }
         if (msg.type === 'STATE_SYNC') {
           setOnlineBusy(false)
+          setIsOnlineHost(false)
+          setRoomSnapshot((prev) =>
+            prev ?? {
+              roomCode: code,
+              members: [],
+              config: msg.state.config,
+              inGame: true,
+            }
+          )
           setGuestViewerIndex(msg.yourIndex)
           setGameState((prev) => {
             if (prev?.lastEvent?.id !== msg.state.lastEvent?.id) {
@@ -480,12 +630,18 @@ export function App() {
         }
         if (msg.type === 'EMOTE_EVENT') {
           triggerEmote(msg.seatIndex, msg.emoji, msg.id)
+          return
+        }
+        if (msg.type === 'CHAT_EVENT') {
+          setChatMessages((prev) => [...prev.slice(-49), msg.message])
         }
       })
 
       conn.on('close', () => {
-        if (roomRef.current) {
-          setOnlineError(TEXT[lang].errRoomNotFound)
+        if (!intentionalLeaveRef.current && roomRef.current) {
+          setJoinCode(code)
+          setConfig((prev) => ({ ...prev, mode: 'online' }))
+          setOnlineError(TEXT[lang].reconnectingInfo)
         }
         cleanupNetwork()
         setGameState(null)
@@ -547,6 +703,7 @@ export function App() {
         avatar: m.avatar,
         isAI: m.isAI,
         peerId: m.peerId,
+        clientToken: m.clientToken,
         connected: m.connected,
       }))
     )
@@ -621,6 +778,40 @@ export function App() {
       } else {
         setGameState(nextState)
       }
+    }
+  }
+
+  const handleSendChat = (text: string) => {
+    const cleanText = text.trim().slice(0, 140)
+    if (!cleanText) return
+    if (roomSnapshot && !isOnlineHost) {
+      sendSafe(guestConnRef.current ?? undefined, { type: 'CHAT', text: cleanText })
+      return
+    }
+    const state = stateRef.current
+    const seatIdx = state
+      ? roomSnapshot
+        ? 0
+        : state.config.mode === 'ai'
+          ? 0
+          : state.currentPlayerIndex
+      : undefined
+    const sender =
+      seatIdx !== undefined && state
+        ? state.players[seatIdx]
+        : roomSnapshot?.members.find((m) => m.id === myMemberId)
+    const msg: ChatMessage = {
+      id: `chat-${Date.now()}-${Math.random()}`,
+      senderName: sender?.name || (config.playerNames[0]?.trim() || 'You'),
+      senderAvatar: sender?.avatar || myAvatar,
+      seatIndex: seatIdx,
+      text: cleanText,
+      timestamp: Date.now(),
+    }
+    if (roomSnapshot && isOnlineHost) {
+      appendAndBroadcastChat(msg)
+    } else {
+      setChatMessages((prev) => [...prev.slice(-49), msg])
     }
   }
 
@@ -754,6 +945,8 @@ export function App() {
     const isMyTurn = gameState.currentPlayerIndex === myIdx
 
     const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return
       if (showRules) {
         if (e.key === 'Escape') setShowRules(false)
         return
@@ -790,7 +983,12 @@ export function App() {
   }
 
   const handleLeaveGame = () => {
+    intentionalLeaveRef.current = true
+    if (roomSnapshot && !isOnlineHost) {
+      sendSafe(guestConnRef.current ?? undefined, { type: 'LEAVE' })
+    }
     cleanupNetwork()
+    setChatMessages([])
     setGameState(null)
   }
 
@@ -802,6 +1000,8 @@ export function App() {
         myMemberId={myMemberId}
         isHost={isOnlineHost}
         lang={lang}
+        chatMessages={chatMessages}
+        onSendChat={handleSendChat}
         onAddBot={handleAddBotToRoom}
         onRemoveMember={handleRemoveRoomMember}
         onStartMatch={() => startOnlineMatch()}
@@ -874,6 +1074,7 @@ export function App() {
         canChangeSpeed={canControlMatch}
         canFastForward={canFastForward}
         activeEmotes={activeEmotes}
+        chatMessages={chatMessages}
         onPlayCard={(cardId) => dispatchAction({ kind: 'PLAY_CARD', cardId })}
         onPlayPair={(cardIds) => dispatchAction({ kind: 'PLAY_PAIR', cardIds })}
         onJumpIn={(cardId) => dispatchAction({ kind: 'JUMP_IN', cardId })}
@@ -885,6 +1086,7 @@ export function App() {
         onFastForward={handleFastForward}
         onCycleSpeed={handleCycleSpeed}
         onSendEmote={handleSendEmote}
+        onSendChat={handleSendChat}
         onToggleLang={toggleLang}
         onToggleSound={toggleSound}
         onOpenRules={() => setShowRules(true)}

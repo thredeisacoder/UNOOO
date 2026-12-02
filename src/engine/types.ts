@@ -30,6 +30,7 @@ export interface Player {
   avatar: string
   isAI: boolean
   peerId?: string
+  clientToken?: string
   connected?: boolean
   hand: UnoCard[]
   score: number
@@ -98,6 +99,7 @@ export interface OnlineSeatSeed {
   avatar: string
   isAI: boolean
   peerId?: string
+  clientToken?: string
   connected?: boolean
 }
 

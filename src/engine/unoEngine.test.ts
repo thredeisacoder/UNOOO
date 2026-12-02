@@ -263,7 +263,8 @@ describe('UNO Engine', () => {
 
     expect(twelveState.players).toHaveLength(12)
     expect(twelveState.deckCount).toBe(2)
-    expect(twelveState.drawPile.length + twelveState.discardPile.length + 12 * 7).toBe(216)
+    const totalHandCards = twelveState.players.reduce((sum, p) => sum + p.hand.length, 0)
+    expect(twelveState.drawPile.length + twelveState.discardPile.length + totalHandCards).toBe(216)
 
     // Mask opponents' cards for peer index 3
     const sanitized = sanitizeStateForPeer(twelveState, 3)
@@ -439,5 +440,32 @@ describe('UNO Engine', () => {
     expect(state.pendingDrawCount).toBe(4) // +2 pair stacks +4!
     expect(state.lastEvent?.kind).toBe('pair')
     expect(state.currentPlayerIndex).toBe(1)
+  })
+
+  it('prevents finished players (winners) from catching UNO on active players', () => {
+    let state = createInitialGameState({
+      ...baseConfig,
+      playerCount: 3,
+      playerNames: ['Winner', 'Active', 'Third'],
+    })
+    state.status = 'playing'
+    state.players[0].hand = []
+    state.players[0].finishedRank = 1
+    state.players[1].hand = [{ id: 'a1', color: 'red', value: '5' }]
+    state.players[1].unoVulnerable = true
+    state.players[2].hand = [
+      { id: 't1', color: 'blue', value: '2' },
+      { id: 't2', color: 'green', value: '3' },
+    ]
+
+    // Finished player 0 cannot catch player 1
+    const afterWinnerAttempt = catchUnoFailure(state, 0, 1)
+    expect(afterWinnerAttempt.players[1].hand).toHaveLength(1)
+    expect(afterWinnerAttempt.players[1].unoVulnerable).toBe(true)
+
+    // Active player 2 CAN catch player 1
+    const afterActiveCatch = catchUnoFailure(state, 2, 1)
+    expect(afterActiveCatch.players[1].hand).toHaveLength(3)
+    expect(afterActiveCatch.players[1].unoVulnerable).toBe(false)
   })
 })

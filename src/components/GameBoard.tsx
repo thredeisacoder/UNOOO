@@ -12,6 +12,7 @@ import {
   HelpCircle,
   History,
   Home,
+  MessageCircle,
   RotateCcw,
   RotateCw,
   ShieldAlert,
@@ -30,8 +31,10 @@ import {
   getTopDiscard,
 } from '../engine/unoEngine'
 import type { CardColor, GameEvent, GameSpeed, GameState, Player, UnoCard } from '../engine/types'
+import type { ChatMessage } from '../network/onlineRoom'
 import { COLOR_NAMES, TEXT, formatEventMessage, type Lang } from '../i18n/translations'
 import { sound } from '../utils/sound'
+import { ChatBox } from './ChatBox'
 import { UnoCardView } from './UnoCardView'
 
 export interface SeatEmote {
@@ -49,6 +52,7 @@ interface GameBoardProps {
   canChangeSpeed?: boolean
   canFastForward?: boolean
   activeEmotes: SeatEmote[]
+  chatMessages: ChatMessage[]
   onPlayCard: (cardId: string) => void
   onPlayPair: (cardIds: [string, string]) => void
   onJumpIn: (cardId: string) => void
@@ -60,6 +64,7 @@ interface GameBoardProps {
   onFastForward?: () => void
   onCycleSpeed?: () => void
   onSendEmote: (emoji: string) => void
+  onSendChat: (text: string) => void
   onToggleLang: () => void
   onToggleSound: () => void
   onOpenRules: () => void
@@ -145,7 +150,7 @@ function getSeatFeedbackText(
     }
     if (event.kind === 'stack-penalty') {
       return {
-        text: lang === 'vi' ? `Phạt +${event.count ?? 2}!` : `Penalty +${event.count ?? 2}!`,
+        text: lang === 'vi' ? `Bị dính +${event.count ?? 2}!` : `Hit +${event.count ?? 2}!`,
         tone: 'warn',
       }
     }
@@ -560,6 +565,9 @@ function OpponentProfileCard({
             <div className="min-w-0">
               <div className="font-bold text-[11px] truncate max-w-[60px] text-white">
                 {player.name}
+                {player.connected === false && (
+                  <span className="text-amber-300 font-normal"> (AI)</span>
+                )}
               </div>
               {player.score > 0 && (
                 <div className="text-[9px] text-amber-300 font-semibold leading-none">
@@ -610,6 +618,9 @@ function OpponentProfileCard({
             <div className="flex items-center justify-between gap-1">
               <span className="font-bold text-xs sm:text-sm truncate text-white">
                 {player.name}
+                {player.connected === false && (
+                  <span className="text-[10px] text-amber-300 font-semibold"> (AI)</span>
+                )}
               </span>
               {player.score > 0 && (
                 <span className="text-[10px] font-bold text-amber-300 shrink-0">
@@ -652,6 +663,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   canChangeSpeed = true,
   canFastForward = false,
   activeEmotes,
+  chatMessages,
   onPlayCard,
   onPlayPair,
   onJumpIn,
@@ -663,6 +675,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   onFastForward,
   onCycleSpeed,
   onSendEmote,
+  onSendChat,
   onToggleLang,
   onToggleSound,
   onOpenRules,
@@ -670,9 +683,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 }) => {
   const t = TEXT[lang]
   const [showLog, setShowLog] = useState(false)
+  const [showChat, setShowChat] = useState(false)
+  const [unreadChat, setUnreadChat] = useState(0)
   const [showEmotes, setShowEmotes] = useState(false)
   const [turnBannerKey, setTurnBannerKey] = useState<string | null>(null)
+  const [hitBanner, setHitBanner] = useState<{ id: string; count: number } | null>(null)
   const prevIsBottomTurnRef = useRef<boolean>(false)
+  const prevChatCountRef = useRef<number>(chatMessages.length)
   const handScrollRef = useRef<HTMLDivElement | null>(null)
 
   const bottomPlayerIndex =
@@ -722,6 +739,35 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     }
     prevIsBottomTurnRef.current = isBottomTurn
   }, [isBottomTurn])
+
+  // Track unread chat messages when chat drawer is closed
+  useEffect(() => {
+    if (showChat) {
+      setUnreadChat(0)
+    } else if (chatMessages.length > prevChatCountRef.current) {
+      setUnreadChat((n) => n + (chatMessages.length - prevChatCountRef.current))
+    }
+    prevChatCountRef.current = chatMessages.length
+  }, [chatMessages.length, showChat])
+
+  // Notify clearly when the bottom player gets hit with penalty draw cards
+  useEffect(() => {
+    const evt = state.lastEvent
+    if (!evt) return
+    const gotHit =
+      evt.targetIndex === bottomPlayerIndex &&
+      (evt.kind === 'stack-penalty' ||
+        evt.kind === 'catch' ||
+        ((evt.kind === 'draw2' || evt.kind === 'wild4') && evt.actorIndex !== bottomPlayerIndex))
+    if (gotHit && (evt.count ?? 0) > 0) {
+      const hitId = evt.id
+      setHitBanner({ id: hitId, count: evt.count ?? 2 })
+      const timer = window.setTimeout(() => {
+        setHitBanner((curr) => (curr?.id === hitId ? null : curr))
+      }, 3000)
+      return () => window.clearTimeout(timer)
+    }
+  }, [state.lastEvent, bottomPlayerIndex])
 
   const playableIds = useMemo(() => {
     if (!isBottomTurn) return new Set<string>()
@@ -827,7 +873,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       lastEvent={state.lastEvent}
       emote={activeEmotes.find((e) => e.seatIndex === item.index)}
       onCatch={
-        item.player.finishedRank === null && item.player.unoVulnerable
+        bottomPlayer.finishedRank === null &&
+        item.player.finishedRank === null &&
+        item.player.unoVulnerable
           ? () => onCatchUno(item.index)
           : undefined
       }
@@ -900,7 +948,30 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           )}
           <button
             type="button"
-            onClick={() => setShowLog((v) => !v)}
+            onClick={() => {
+              setShowChat((v) => !v)
+              setShowLog(false)
+            }}
+            aria-label={t.chatTitle}
+            className={`btn-game relative p-2 rounded-xl border cursor-pointer transition ${
+              showChat
+                ? 'bg-gradient-to-b from-sky-400 to-blue-600 border-sky-200 text-slate-950'
+                : 'bg-gradient-to-b from-slate-700/90 to-slate-900/95 hover:brightness-110 border-white/15 text-slate-200'
+            }`}
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            {unreadChat > 0 && !showChat && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 border border-white text-[9px] font-bold text-white flex items-center justify-center animate-bounce">
+                {unreadChat > 9 ? '9+' : unreadChat}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowLog((v) => !v)
+              setShowChat(false)
+            }}
             aria-label={t.history}
             className={`btn-game p-2 rounded-xl border cursor-pointer transition ${
               showLog
@@ -957,6 +1028,18 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Expandable Live Chat Drawer */}
+      {showChat && (
+        <div className="absolute top-14 right-3 z-40 w-80 max-w-[92vw] rounded-2xl bg-slate-900/95 border border-sky-400/35 p-3.5 shadow-2xl backdrop-blur-xl animate-pop-in">
+          <ChatBox
+            messages={chatMessages}
+            lang={lang}
+            onSend={onSendChat}
+            onClose={() => setShowChat(false)}
+          />
         </div>
       )}
 
@@ -1185,25 +1268,40 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
       {/* Bottom Player Action Bar + Hand (or Spectator View if already finished!) */}
       <footer className="w-full max-w-6xl mx-auto px-2.5 sm:px-4 pb-[max(0.65rem,env(safe-area-inset-bottom))] shrink-0 relative z-30">
-        {/* Bold "Your Turn!" Notification Banner */}
-        {turnBannerKey && isBottomTurn && !showUnoCalloutBanner && (
-          <div key={turnBannerKey} className="flex justify-center mb-2 pointer-events-none">
-            <div
-              className={`px-5 py-2 rounded-2xl border-2 font-display font-bold text-sm sm:text-base flex items-center gap-2.5 shadow-2xl animate-pop-in ${
-                state.pendingDrawCount > 0
-                  ? 'bg-gradient-to-r from-rose-500 to-orange-500 border-amber-200 text-white'
-                  : 'bg-gradient-to-r from-amber-300 via-amber-400 to-orange-400 border-white text-slate-950'
-              }`}
-            >
-              <Sparkles className="w-5 h-5" />
-              <span>
-                {state.pendingDrawCount > 0
-                  ? `${t.yourTurnStackToast} (+${state.pendingDrawCount})`
-                  : t.yourTurnToast}
-              </span>
+        {/* Personal Hit Notification Banner (when YOU just got hit with +2/+4/stack/catch) */}
+        {hitBanner && (
+          <div key={hitBanner.id} className="flex justify-center mb-2 pointer-events-none">
+            <div className="px-5 py-2 rounded-2xl bg-gradient-to-r from-rose-600 via-red-600 to-orange-600 border-2 border-amber-200 text-white font-display font-bold text-sm sm:text-base shadow-2xl animate-bounce">
+              {t.youGotHitBanner} +{hitBanner.count} {t.cards.toUpperCase()}!
             </div>
           </div>
         )}
+
+        {/* Bold "Your Turn!" or "Incoming Stack!" Notification Banner */}
+        {(turnBannerKey || (isBottomTurn && state.pendingDrawCount > 0)) &&
+          isBottomTurn &&
+          !showUnoCalloutBanner &&
+          !hitBanner && (
+            <div
+              key={turnBannerKey ?? `stack-${state.pendingDrawCount}`}
+              className="flex justify-center mb-2 pointer-events-none"
+            >
+              <div
+                className={`px-5 py-2 rounded-2xl border-2 font-display font-bold text-sm sm:text-base flex items-center gap-2.5 shadow-2xl animate-pop-in ${
+                  state.pendingDrawCount > 0
+                    ? 'bg-gradient-to-r from-rose-600 via-red-500 to-orange-500 border-amber-200 text-white'
+                    : 'bg-gradient-to-r from-amber-300 via-amber-400 to-orange-400 border-white text-slate-950'
+                }`}
+              >
+                <Sparkles className="w-5 h-5" />
+                <span>
+                  {state.pendingDrawCount > 0
+                    ? `${t.yourTurnStackToast} (+${state.pendingDrawCount} ${t.cards})`
+                    : t.yourTurnToast}
+                </span>
+              </div>
+            </div>
+          )}
 
         {/* Prominent UNO Preparation / Urgent Banner */}
         {showUnoCalloutBanner && (

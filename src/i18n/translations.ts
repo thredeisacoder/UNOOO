@@ -81,14 +81,14 @@ export const TEXT = {
     roomCapacity: 'Sức chứa tối đa 12 người',
     errRoomNotFound: 'Không tìm thấy mã phòng này hoặc chủ phòng đã thoát.',
     errRoomFull: 'Phòng đã đủ 12 người chơi.',
-    errAlreadyStarted: 'Phòng này đã bắt đầu ván đấu rồi.',
+    errAlreadyStarted: 'Phòng đã vào trận và không còn ghế trống để vào lại.',
     errInvalidCode: 'Vui lòng nhập đủ 6 ký tự mã phòng.',
     yourTurn: 'Lượt của bạn!',
     turnOf: 'Lượt của',
     drawPile: 'Rút bài',
     discardPile: 'Bài vừa đánh',
     activeColor: 'Màu hiện tại',
-    takePenalty: 'Nhận phạt',
+    takePenalty: 'Bốc',
     cards: 'lá',
     card: 'lá',
     playDrawnQuestion: 'Bạn vừa rút được lá đánh được!',
@@ -123,7 +123,7 @@ export const TEXT = {
     playableCount: 'lá đánh được',
     hintPlayable: 'Chạm lá phát sáng để đánh',
     hintMustDraw: 'Chưa có bài hợp lệ — chạm Bộ bài để rút',
-    hintStacking: 'Đánh +2/+4 để cộng dồn hoặc chạm Bộ bài để nhận phạt',
+    hintStacking: 'Đánh +2/+4 để đẩy tiếp hoặc bấm Bốc bài',
     soundOn: 'Âm thanh: Bật',
     soundOff: 'Âm thanh: Tắt',
     shortcutsHint: 'Phím tắt PC: Space rút bài • U hô UNO • C bắt bài • 1–4 chọn màu',
@@ -133,20 +133,26 @@ export const TEXT = {
     actionSkip: 'CẤM LƯỢT!',
     actionReverse: 'ĐẢO CHIỀU!',
     actionUno: 'UNO!!',
-    actionCatch: 'CAUGHT +2!',
-    actionSwap: 'HAND SWAP!',
-    actionRotate: 'ALL HANDS ROTATE!',
-    actionDraw: 'DREW CARDS!',
-    actionStackPenalty: 'PENALTY',
-    actionRankOut: 'FINISHED',
-    actionJumpIn: 'JUMP-IN!',
-    actionPair: 'DOUBLE PLAY ×2!',
-    playPairBtn: 'Play Pair',
-    jumpInHint: '⚡ Exact match! Tap glowing purple card to JUMP-IN now',
+    actionCatch: 'BẮT BÀI +2!',
+    actionSwap: 'ĐỔI BÀI!',
+    actionRotate: 'XOAY BÀI TOÀN BÀN!',
+    actionDraw: 'BỐC BÀI!',
+    actionStackPenalty: 'BỊ DÍNH',
+    actionRankOut: 'VỀ HẠNG',
+    actionJumpIn: 'CƯỚP LƯỢT!',
+    actionPair: 'ĐÁNH ĐÔI ×2!',
+    playPairBtn: 'Đánh đôi',
+    jumpInHint: '⚡ Có lá trùng y hệt! Chạm lá viền tím để CƯỚP LƯỢT ngay',
     pairBadge: '×2',
-    stackActiveBanner: 'ĐANG CỘNG DỒN',
+    stackActiveBanner: 'ĐANG DỒN BÀI',
     yourTurnToast: 'ĐẾN LƯỢT BẠN!',
-    yourTurnStackToast: 'ĐẾN LƯỢT BẠN! Đánh +2/+4 để cộng dồn hoặc bốc',
+    yourTurnStackToast: 'BẠN ĐANG BỊ DỒN BÀI! Đánh +2/+4 để chuyển hoặc bấm Bốc',
+    youGotHitBanner: '💥 BẠN VỪA BỊ DÍNH',
+    chatTitle: 'Trò chuyện',
+    chatPlaceholder: 'Nhập tin nhắn...',
+    chatSend: 'Gửi',
+    chatEmpty: 'Chưa có tin nhắn nào. Hãy gửi lời chào!',
+    reconnectingInfo: 'Mất kết nối tới phòng — nhấn Tham gia phòng để vào lại ghế của bạn!',
   },
   en: {
     subtitle: '2–12 Players • Mobile, Desktop & Online Rooms',
@@ -211,7 +217,7 @@ export const TEXT = {
     roomCapacity: 'Up to 12 players per room',
     errRoomNotFound: 'Room not found or the host has disconnected.',
     errRoomFull: 'This room already has 12 players.',
-    errAlreadyStarted: 'This match has already started.',
+    errAlreadyStarted: 'Match already started and no disconnected seat matches you.',
     errInvalidCode: 'Please enter a valid 6-character room code.',
     yourTurn: 'Your Turn!',
     turnOf: 'Turn:',
@@ -267,7 +273,7 @@ export const TEXT = {
     actionSwap: 'HAND SWAP!',
     actionRotate: 'ALL HANDS ROTATE!',
     actionDraw: 'DREW CARDS!',
-    actionStackPenalty: 'PENALTY',
+    actionStackPenalty: 'HIT WITH',
     actionRankOut: 'FINISHED',
     actionJumpIn: 'JUMP-IN!',
     actionPair: 'DOUBLE PLAY ×2!',
@@ -276,7 +282,13 @@ export const TEXT = {
     pairBadge: '×2',
     stackActiveBanner: 'STACKING ACTIVE',
     yourTurnToast: 'YOUR TURN!',
-    yourTurnStackToast: 'YOUR TURN! Stack +2/+4 or draw',
+    yourTurnStackToast: 'INCOMING DRAW! Stack +2/+4 or draw',
+    youGotHitBanner: '💥 YOU JUST DREW',
+    chatTitle: 'Room Chat',
+    chatPlaceholder: 'Type a message...',
+    chatSend: 'Send',
+    chatEmpty: 'No messages yet. Say hi!',
+    reconnectingInfo: 'Disconnected from room — tap Join Room to reclaim your seat!',
   },
 } as const
 
@@ -313,7 +325,7 @@ export function formatEventMessage(event: GameEvent, lang: Lang): string {
       case 'rotate':
         return `${event.playerName} đánh lá 0 — xoay bài cả bàn!`
       case 'stack-penalty':
-        return `${event.playerName} chịu phạt rút ${event.count} lá!`
+        return `${event.playerName} bị dính +${event.count} lá bài!`
       case 'jump-in':
         return `⚡ ${event.playerName} CƯỚP LƯỢT bằng ${colorName} ${event.value?.toUpperCase() ?? ''}!`
       case 'pair':
@@ -359,7 +371,7 @@ export function formatEventMessage(event: GameEvent, lang: Lang): string {
     case 'rotate':
       return `${event.playerName} played 0 — all hands rotated!`
     case 'stack-penalty':
-      return `${event.playerName} drew ${event.count} penalty cards!`
+      return `${event.playerName} got hit with +${event.count} cards!`
     case 'jump-in':
       return `⚡ ${event.playerName} JUMPED IN with ${colorName} ${event.value?.toUpperCase() ?? ''}!`
     case 'pair':

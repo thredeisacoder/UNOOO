@@ -328,6 +328,7 @@ export function createInitialGameState(
       avatar,
       isAI,
       peerId: seed?.peerId,
+      clientToken: seed?.clientToken,
       connected: seed?.connected ?? true,
       hand,
       score: existingScores?.[i] ?? 0,
@@ -1179,6 +1180,8 @@ export function catchUnoFailure(
   if (
     !target ||
     !catcher ||
+    catcher.finishedRank !== null ||
+    catcher.hand.length === 0 ||
     target.finishedRank !== null ||
     !target.unoVulnerable ||
     target.hand.length !== 1
